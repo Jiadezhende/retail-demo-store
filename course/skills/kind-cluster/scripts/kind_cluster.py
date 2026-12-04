@@ -25,7 +25,7 @@ import time
 import traceback
 from pathlib import Path
 
-# course/skill/kind-cluster/scripts/ -> ROOT = course/；evidenceDir 与 stateDir 均相对它
+# course/skills/kind-cluster/scripts/ -> ROOT = course/；evidenceDir 与 stateDir 均相对它
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / 'assets' / 'cluster.json'
 DOCKER = shutil.which('docker.exe') or shutil.which('docker')

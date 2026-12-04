@@ -1,6 +1,6 @@
 ---
 name: kind-cluster
-description: 构建、复跑或核对本项目的三节点 kind 实验集群（Windows + Docker Desktop，1 控制节点 + 2 工作节点，Kubernetes v1.36.4）：预检环境与承载能力、按固定规格限制容器资源、校正 kubelet Allocatable、验证跨节点 DNS/Service 与调度探针、归档证据并清理。要改集群、资源预算或复现步骤前，先读本文件。
+description: 构建、复跑或核对本项目的三节点 kind 实验集群（Windows + Docker Desktop）：预检环境与承载能力、按固定规格限制容器资源、校正 kubelet Allocatable、验证跨节点 DNS/Service 与调度探针、归档证据并清理；节点规格、版本与预算以 assets/cluster.json 为准。要改集群、资源预算或复现步骤前，先读本文件。
 ---
 
 # kind 集群构建
@@ -16,7 +16,7 @@ description: 构建、复跑或核对本项目的三节点 kind 实验集群（W
 **用**：本机实验集群的构建、复跑核对、单次环境排障。
 **不用**：生产、HA、其他规格集群，或绕过 `build` 的手工 `kind create`。
 
-固定口径：三节点单控制平面；1×2 核/2048MiB + 2×2 核/3072MiB（以 `nodes[]` 为准）；kind v0.33.0（SHA256 固定）；节点镜像 v1.36.4（digest 固定）；kindnet；cgroup v2。改动节点数、资源或版本即偏离本 skill。
+固定口径：三节点单控制平面；节点数、CPU/内存、kind 与 Kubernetes 版本、镜像 digest 与预算全部以 [assets/cluster.json](assets/cluster.json) 为唯一来源；kindnet；cgroup v2。改动节点数、资源或版本即偏离本 skill。
 
 ## 前置条件
 
@@ -30,19 +30,19 @@ description: 构建、复跑或核对本项目的三节点 kind 实验集群（W
 仓库根目录执行（PowerShell）：
 
 ```powershell
-$cfg = "course/skill/kind-cluster/assets/cluster.json"
+$cfg = "course/skills/kind-cluster/assets/cluster.json"
 
 # 1. 预检：只读，不创建任何对象，结果写入 course/.evidence/
-python -u course/skill/kind-cluster/scripts/kind_cluster.py check --config $cfg
+python -u course/skills/kind-cluster/scripts/kind_cluster.py check --config $cfg
 
 # 2. 构建 + 校正 + 验证 + 清理（默认清理，失败也清理）
-python -u course/skill/kind-cluster/scripts/kind_cluster.py build --config $cfg
+python -u course/skills/kind-cluster/scripts/kind_cluster.py build --config $cfg
 
 # 3. 保留集群：成功后不清理，kubeconfig 在 course/.local/kind-cluster/private/kubeconfig
-python -u course/skill/kind-cluster/scripts/kind_cluster.py build --config $cfg --keep
+python -u course/skills/kind-cluster/scripts/kind_cluster.py build --config $cfg --keep
 
 # 4. 单独清理：只删带 ownership 标记的对象
-python -u course/skill/kind-cluster/scripts/kind_cluster.py cleanup --config $cfg
+python -u course/skills/kind-cluster/scripts/kind_cluster.py cleanup --config $cfg
 ```
 
 退出码：`0` 通过；`1` 预检失败或执行异常（含配置错误）；`2` 集群建成但验收断言不通过。

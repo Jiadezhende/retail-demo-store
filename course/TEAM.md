@@ -10,13 +10,12 @@
 | A01 | 同一组对比实验固定节点数量、CPU 与内存规格，不通过节点扩容解决压力。 |
 | A02 | 四人、约两周；容量管理为主线，覆盖两个伸缩服务，连续性为其中一个服务的配套验证。 |
 | A03 | 实验环境采用本地部署，D 在同一套本地 Kubernetes 集群统一运行实验、采集数据。 |
-| A04 | 单机三个节点：一个 2 核 2G 控制平面、两个各 2 核 3G 工作节点；运行载体为 Docker Desktop + kind 容器节点，节点资源目标不变，正式对照仍须遵守 A01。 |
-| A05 | 使用 kind（内部由 kubeadm 引导）搭建集群，节点镜像 Kubernetes v1.36.4；商城采用 AWS Retail Store 官方 1.6.3 版 YAML 加 Kustomize 本地覆盖，T01 统一维护部署入口。 |
-| A06 | 原 16GB 宿主机 + 三台 VirtualBox 虚拟机的方案已停用，仅保留为课程过程材料，不入库；kind 节点运行在 Docker Desktop 的 WSL2 虚拟机内，共享内核。 |
+| A04 | 单机三个节点（1 控制平面 + 2 工作节点），CPU/内存规格由 [cluster.json](skills/kind-cluster/assets/cluster.json) 的 `nodes[]` 唯一登记；运行载体为 Docker Desktop + kind 容器节点，容器节点须先完成 Allocatable 预算校正，节点资源目标不变，正式对照仍须遵守 A01。 |
+| A05 | 使用 kind（内部由 kubeadm 引导）搭建集群，kind/Kubernetes 版本与镜像由 [cluster.json](skills/kind-cluster/assets/cluster.json) 锁定；商城采用 AWS Retail Store 官方版本 YAML 加 Kustomize 本地覆盖，具体版本与部署入口由 [T01](tasks/T01_实验平台需求.md) 统一维护。 |
+| A06 | 原 16GB 宿主机 + 三台 VirtualBox 虚拟机的方案已停用，仅保留为课程过程材料，不入库；当前实施宿主机实际约 32GB，16GB 宿主机复现仍待验证；kind 节点运行在 Docker Desktop 的 WSL2 虚拟机内，共享内核。 |
 | A07 | 第一阶段建立并验收三节点集群后暂停等待确认；确认后才进入第二阶段部署并验收商城。不提前部署商城。 |
 | A08 | 商城保留 UI、Catalog、Carts、Checkout、Orders，使用 DynamoDB Local、Redis、PostgreSQL 共享后端；Catalog 使用原生内存 SQLite 及固定商品数据，关闭 MySQL 和 RabbitMQ。模拟支付与配送不作为真实下游证据。 |
 | A09 | 优先国内镜像：kind 二进制、节点镜像与 helper 镜像走 DaoCloud，缺失时记录阻塞，不自动回退外网。 |
-| A10 | 部署载体为 Docker Desktop + kind 三节点（2026-12-04 确认）；容器节点须先做 Allocatable 预算校正。 |
 
 ## 任务清单
 
@@ -90,7 +89,7 @@ T06 分工：A 负责平台与部署部分，B 负责观测与压测部分，C �
 | B1 CPU HPA | 两个目标服务按 CPU 独立伸缩，使用相同最低副本保障和资源预算 |
 | B2 自研容量策略 | 使用 T03 定义的策略，在两个服务之间进行受预算约束的容量分配 |
 
-三组各使用同一脚本完整采集一次，负载过程不拆成多个独立实验，不设置额外的固定重复次数。应用版本、数据初始状态、预热方式、生命周期配置、节点资源和 Pod 规格保持一致，D 调用 A 提供的切换/恢复入口并确认每次只有一个副本控制方。
+三组各使用同一脚本完整采集一次，负载过程不拆成多个独立实验，不设置额外的固定重复次数。应用版本、数据初始状态、预热方式、生命周期配置、节点资源和 Pod 规格保持一致；D 调用 A 提供的切换/恢复入口，先停旧控制器再启用新模式，确认每次只有一个副本控制方。
 
 连续性观察并入 B2 的扩容和回落阶段，只看一个目标服务；T04 提供事件与请求记录。有必要修正生命周期配置时，补充相同条件下的修正前后记录，不与全部策略展开组合。D 统一导出业务成功量、错误/超时、延迟、资源使用、副本与事件时间线，C 分析容量结果，D 整理连续性与整体结果。仅在数据无效、配置错误或影响比较的实现变更时重采受影响记录，不额外增加场景。结论依据实际记录，允许出现无收益或退化。
 
@@ -118,8 +117,8 @@ T06 分工：A 负责平台与部署部分，B 负责观测与压测部分，C �
 
 ## 平台当前状态
 
-- 已通过：三节点启动、预算校正、跨节点 DNS/Service 与调度探针；`skill/kind-cluster` 的 `check`/`build` 可复跑。
+- 已通过：三节点启动、预算校正、跨节点 DNS/Service 与调度探针；[skills/kind-cluster](skills/kind-cluster/SKILL.md) 的 `check`/`build` 可复跑。
 - 未验证：PVC（local-path）、Metrics Server、Docker Desktop/宿主重启后的集群恢复、16GB 宿主机复现。
 - 商城第二阶段未开始，不得提前部署。
 
-状态以每次运行 `skill/kind-cluster` 生成的 `course/.evidence/` 为准，不在本文维护；该目录不入库。
+状态以每次运行 `skills/kind-cluster` 生成的 `course/.evidence/` 为准，不在本文维护；该目录不入库。

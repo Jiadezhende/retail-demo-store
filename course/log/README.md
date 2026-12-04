@@ -17,7 +17,7 @@
 # 2026-12-06 A｜kind-cluster skill 入库
 
 - PR：#12 · 分支 `feat/course-skill` · 提交 `a1b2c3d`
-- 涉及路径：`course/skill/kind-cluster/`
+- 涉及路径：`course/skills/kind-cluster/`
 - 结论：`check` 通过；`build` 未跑（Docker Desktop 未启动）
 
 ## 做了什么

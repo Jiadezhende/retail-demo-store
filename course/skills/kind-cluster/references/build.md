@@ -10,10 +10,10 @@
 4. 创建专用 Docker 网络（带 ownership 标签），写 `state/private/owned` 标记。同名容器/网络存在时预检已拒绝，脚本不覆盖。
 5. `kind create`（`--retain`，生成的 kind 配置在 `state/kind.json`）。容器一出现就用 `docker update --cpus/--memory/--memory-swap` 加外层限制；创建期间监视宿主空闲内存，跌破安全阈值即中止；随后等三节点 `Ready` 与 CoreDNS rollout。
 6. 采集 `baseline-*` 证据：节点对象、容器限制、节点内 cgroup 上限、Pod 全量。
-7. 用 `kind load docker-image` 导入 helper 镜像（不要 `docker cp` 后 `ctr import`，见 [troubleshooting.md](troubleshooting.md)）。
+7. 用 `kind load docker-image` 导入 helper 镜像（不要 `docker cp` 后 `ctr import`，原因见 [参考索引](../SKILL.md#参考索引) 的 troubleshooting.md）。
 8. 跨工作节点 Service/DNS：短名、FQDN、末尾带点 FQDN 三种写法。
 9. 校正前探针：按默认预算提交超限请求，记录它们仍能 `Running` 的默认行为。
-10. 逐节点校正 kubelet：读 `configz` → 差额写入 `systemReserved`（保留其余字段）→ 重启 kubelet → 等 Allocatable 精确等于预期且节点 `Ready`。原理见 [budget-correction.md](budget-correction.md)。
+10. 逐节点校正 kubelet：读 `configz` → 差额写入 `systemReserved`（保留其余字段）→ 重启 kubelet → 等 Allocatable 精确等于预期且节点 `Ready`。原理见 [参考索引](../SKILL.md#参考索引) 的 budget-correction.md。
 11. 采集 `corrected-*` 证据（同第 6 步）。
 12. 校正后探针：超预算 Pod 必须 `Pending`（`Unschedulable` 且消息含 `Insufficient`），预算内 Pod `Running`。
 13. 三次 `docker stats` 采样，写 `memory-samples.json`。
@@ -58,4 +58,4 @@
 - 预检失败：返回 `1`，不写 `error.json`，不创建对象。
 - 执行异常：写 `error.json`（含 traceback），返回 `1`；`finally` 仍会尝试清理。
 - 建成但断言不通过：返回 `2`，`result.json` 记录 `passed=false` 与逐项结果。
-- 清理自身失败：异常写入 `error.json` 并返回 `1`，所有权对象保留，需人工确认，见 [troubleshooting.md](troubleshooting.md)。
+- 清理自身失败：异常写入 `error.json` 并返回 `1`，所有权对象保留，需人工确认，见 [参考索引](../SKILL.md#参考索引) 的 troubleshooting.md。

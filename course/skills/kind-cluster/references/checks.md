@@ -14,14 +14,14 @@
 | `docker-vm-cpu` | VM `NCPU` ≥ 最大节点的 `cpus` | 调大 Docker VM CPU |
 | `host-memory-free` | 宿主机当前空闲内存 ≥ `checks.minHostFreeMiB` | 关掉占内存的程序再跑 |
 | `disk-free` | 项目所在盘空闲 ≥ `checks.minDiskGiB` | 清理磁盘 |
-| `api-port-free` | `cluster.apiServerAddress:apiServerPort` 可绑定 | 释放端口；改端口属外部契约，见 [configuration.md](configuration.md) |
+| `api-port-free` | `cluster.apiServerAddress:apiServerPort` 可绑定 | 释放端口；改端口属外部契约，见 [参考索引](../SKILL.md#参考索引) 的 configuration.md |
 | `no-leftover-containers` | 无带 `io.x-k8s.kind.cluster=<cluster.name>` 标签的容器 | 先 `cleanup` |
 | `no-leftover-network` | `cluster.dockerNetwork.name` 未被占用 | 先 `cleanup`；确认不是他人手动建的同名网络 |
 | `no-ownership-marker` | `state/private/owned` 不存在 | 先 `cleanup`（`--keep` 会留下它） |
 | `kind-binary` | `kind.binary` 文件存在 | 按 `kind.download` 下载后放到该路径 |
 | `kind-binary-sha256` | 文件 SHA256 等于 `kind.sha256` | 二进制被替换；重新下载 |
 | `kind-version` | `kind version` 输出含 `kind.version` | 同上 |
-| `network-cidr-overlap` | `podSubnet`、`serviceSubnet`、`dockerNetwork.subnet` 不与宿主机路由、既有 Docker 网络重叠 | 换网段属内部参数，见 [configuration.md](configuration.md)；改后重建并重采证据 |
+| `network-cidr-overlap` | `podSubnet`、`serviceSubnet`、`dockerNetwork.subnet` 不与宿主机路由、既有 Docker 网络重叠 | 换网段属内部参数，见 [参考索引](../SKILL.md#参考索引) 的 configuration.md；改后重建并重采证据 |
 | `image-node` | WARN：节点镜像是否已在本地 | 不阻断；`build` 会拉取，拉不动则记阻塞 |
 | `image-helper` | WARN：helper 镜像是否已在本地 | 同上 |
 
