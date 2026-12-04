@@ -1,7 +1,7 @@
 # 组员协作规范
 
 更新日期：2026-12-04 · 适用：四人小组在 `retail-demo-store` 上的课程项目实施期
-分工与任务口径见 [TEAM.md](TEAM.md)；环境搭建见 [skills/kind-cluster/SKILL.md](skills/kind-cluster/SKILL.md)。
+分工与任务口径见 [TEAM.md](TEAM.md)；环境搭建见 [skills/kind-cluster/SKILL.md](../skills/kind-cluster/SKILL.md)。
 
 ## 1. 目录所有权
 
@@ -10,15 +10,21 @@
 | 目录 / 文件 | 主责 | 其他人 |
 | --- | --- | --- |
 | `course/skills/<skill>/` | 交付该 skill 的任务负责人（当前 kind-cluster 属 T01 / A） | 只读；新增、改名或删除前先在群里确认归属 |
-| `course/tasks/T01` | A | T01 变更须同步 TEAM.md 的接口约定 |
-| `course/tasks/T02` | B | — |
-| `course/tasks/T03` | C | — |
-| `course/tasks/T04—T05` | D | — |
-| `course/tasks/T06` | 各自负责自己章节 | 合稿由 D 组织 |
-| `course/log/` | 各自的记录 | 只追加，不改别人的历史记录；命名规则见 [log/README.md](log/README.md) |
-| `course/experiments/` | D 主笔；meta 条件由 A/B/C 提供 | 在自己负责的目录内写入，不改已归档目录 |
-| `course/TEAM.md` | A 维护、D 复核 | 涉及分工变更须两人确认 |
-| `course/COLLABORATION.md` | D | 全员可提修改建议 |
+| `course/docs/tasks/T01` | A | T01 变更须同步 TEAM.md 的接口约定 |
+| `course/docs/tasks/T02` | B | — |
+| `course/docs/tasks/T03` | C | — |
+| `course/docs/tasks/T04—T05` | D | — |
+| `course/docs/tasks/T06` | 各自负责自己章节 | 合稿由 D 组织 |
+| `course/docs/log/` | 各自的记录 | 只追加，不改别人的历史记录；命名规则见 [log/README.md](log/README.md) |
+| `course/docs/experiments/` | D 主笔；meta 条件由 A/B/C 提供 | 在自己负责的目录内写入，不改已归档目录 |
+| `course/docs/TEAM.md` | A 维护、D 复核 | 涉及分工变更须两人确认 |
+| `course/docs/COLLABORATION.md` | D | 全员可提修改建议 |
+| `course/src/capacity_scheduler/` | C：容量控制程序 | 通过公开入口接入，不导入内部实现 |
+| `course/src/scripts/environment/` | A：部署、恢复与模式切换 | B2 启停调用控制器公开入口 |
+| `course/src/scripts/{workload,collection,experiments,analysis}/` | B 开发工具；D 统一执行 | 评价口径仍由 T05 维护 |
+| `course/src/scripts/continuity/` | D：连续性验证 | 正式 B2 中不得手动伸缩 |
+| `course/src/lib/kubernetes/` | A：共用集群访问 | 不包含容量决策与模式切换流程 |
+| `course/src/lib/{metrics,storage}/` | B：指标访问与数据读写 | 不反向依赖控制器或脚本 |
 | 商城部署配置（Kustomize 覆盖） | A | T03 只改伸缩相关字段 |
 
 新增 skill：目录用 `course/skills/<kebab-name>/`，入口为 `SKILL.md`（frontmatter 含 `name`、`description`，文末附参考索引），细节放 `references/`，配置放 `assets/`，脚本放 `scripts/`。归属由交付它的任务主责确认；课程索引只登记 `skills/` 目录，不逐个登记 SKILL。
@@ -44,8 +50,8 @@
 
 | 位置 | 放什么 | 谁写 | 入库 |
 | --- | --- | --- | --- |
-| `course/log/` | 一次 PR / 一个功能一条记录 | 每人自己 | 是 |
-| `course/experiments/` | 一组实验条件一个目录 | D 主笔，A/B/C 提供片段 | 是（只 `meta` / `result` / `notes` / 图） |
+| `course/docs/log/` | 一次 PR / 一个功能一条记录 | 每人自己 | 是 |
+| `course/docs/experiments/` | 一组实验条件一个目录 | D 主笔，A/B/C 提供片段 | 是（只 `meta` / `result` / `notes` / 图） |
 | `course/.evidence/` | 环境验收产物（`check`/`build` 输出） | A | 否 |
 
 - 两类记录的命名、模板与写入规则分别在 [log/README.md](log/README.md) 与 [experiments/README.md](experiments/README.md)，本节只定位置与归属，不重复格式。
@@ -62,12 +68,13 @@
 | 单个任务的交付物、验收标准与协作边界 | [tasks/](tasks/) 中对应文档 |
 | 分支、提交、排期、数据归位与文档同步流程 | 本文件 |
 | 开发记录、实验记录的命名、模板与入库规则 | [log/README.md](log/README.md)、[experiments/README.md](experiments/README.md) |
-| 节点规格、kind/Kubernetes 版本、镜像、网段、端口、预算参数 | [cluster.json](skills/kind-cluster/assets/cluster.json) |
+| 节点规格、kind/Kubernetes 版本、镜像、网段、端口、预算参数 | [cluster.json](../skills/kind-cluster/assets/cluster.json) |
 | 商城部署版本与 Kustomize 覆盖 | T01 交付物 |
 | 预算公式与预期 Allocatable | `skills/kind-cluster/references/budget-correction.md` |
 | skill 的命名、目录结构与归属 | 本文件「目录所有权」 |
 | 各 skill 的操作步骤、配置字段与排错 | 对应 skill 的 `SKILL.md` 及其 `references/` |
 | 指标字段字典与采集口径 | T02 交付物 |
+| 代码包结构、接口与初始化状态 | [代码空间](../src/README.md)；签名与 TODO 以源码为准 |
 | 决策规则与参数 | T03 交付物 |
 | 实验评价口径与结论 | T05 交付物 |
 

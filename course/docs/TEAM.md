@@ -10,8 +10,8 @@
 | A01 | 同一组对比实验固定节点数量、CPU 与内存规格，不通过节点扩容解决压力。 |
 | A02 | 四人、约两周；容量管理为主线，覆盖两个伸缩服务，连续性为其中一个服务的配套验证。 |
 | A03 | 实验环境采用本地部署，D 在同一套本地 Kubernetes 集群统一运行实验、采集数据。 |
-| A04 | 单机三个节点（1 控制平面 + 2 工作节点），CPU/内存规格由 [cluster.json](skills/kind-cluster/assets/cluster.json) 的 `nodes[]` 唯一登记；运行载体为 Docker Desktop + kind 容器节点，容器节点须先完成 Allocatable 预算校正，节点资源目标不变，正式对照仍须遵守 A01。 |
-| A05 | 使用 kind（内部由 kubeadm 引导）搭建集群，kind/Kubernetes 版本与镜像由 [cluster.json](skills/kind-cluster/assets/cluster.json) 锁定；商城采用 AWS Retail Store 官方版本 YAML 加 Kustomize 本地覆盖，具体版本与部署入口由 [T01](tasks/T01_实验平台需求.md) 统一维护。 |
+| A04 | 单机三个节点（1 控制平面 + 2 工作节点），CPU/内存规格由 [cluster.json](../skills/kind-cluster/assets/cluster.json) 的 `nodes[]` 唯一登记；运行载体为 Docker Desktop + kind 容器节点，容器节点须先完成 Allocatable 预算校正，节点资源目标不变，正式对照仍须遵守 A01。 |
+| A05 | 使用 kind（内部由 kubeadm 引导）搭建集群，kind/Kubernetes 版本与镜像由 [cluster.json](../skills/kind-cluster/assets/cluster.json) 锁定；商城采用 AWS Retail Store 官方版本 YAML 加 Kustomize 本地覆盖，具体版本与部署入口由 [T01](tasks/T01_实验平台需求.md) 统一维护。 |
 | A06 | 原 16GB 宿主机 + 三台 VirtualBox 虚拟机的方案已停用，仅保留为课程过程材料，不入库；当前实施宿主机实际约 32GB，16GB 宿主机复现仍待验证；kind 节点运行在 Docker Desktop 的 WSL2 虚拟机内，共享内核。 |
 | A07 | 第一阶段建立并验收三节点集群后暂停等待确认；确认后才进入第二阶段部署并验收商城。不提前部署商城。 |
 | A08 | 商城保留 UI、Catalog、Carts、Checkout、Orders，使用 DynamoDB Local、Redis、PostgreSQL 共享后端；Catalog 使用原生内存 SQLite 及固定商品数据，关闭 MySQL 和 RabbitMQ。模拟支付与配送不作为真实下游证据。 |
@@ -117,7 +117,7 @@ T06 分工：A 负责平台与部署部分，B 负责观测与压测部分，C �
 
 ## 平台当前状态
 
-- 已通过：三节点启动、预算校正、跨节点 DNS/Service 与调度探针；[skills/kind-cluster](skills/kind-cluster/SKILL.md) 的 `check`/`build` 可复跑。
+- 已通过：三节点启动、预算校正、跨节点 DNS/Service 与调度探针；[skills/kind-cluster](../skills/kind-cluster/SKILL.md) 的 `check`/`build` 可复跑。
 - 未验证：PVC（local-path）、Metrics Server、Docker Desktop/宿主重启后的集群恢复、16GB 宿主机复现。
 - 商城第二阶段未开始，不得提前部署。
 
