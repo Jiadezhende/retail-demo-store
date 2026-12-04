@@ -1,0 +1,99 @@
+{
+  "docker": {
+    "context": "desktop-linux",
+    "requireDockerDesktop": true
+  },
+  "cluster": {
+    "name": "retail-kind",
+    "apiServerAddress": "127.0.0.1",
+    "apiServerPort": 17443,
+    "podSubnet": "10.247.0.0/16",
+    "serviceSubnet": "10.112.0.0/16",
+    "dockerNetwork": {
+      "name": "retail-kind-net",
+      "subnet": "172.29.242.0/24",
+      "labelKey": "retail.kind-cluster",
+      "labelValue": "retail-kind"
+    }
+  },
+  "kind": {
+    "binary": ".local/kind-cluster/bin/kind.exe",
+    "version": "v0.33.0",
+    "sha256": "4b22adaa135368c5a465d56bbd8e520cbea87272a06ca00b6078e7b81515c9fc",
+    "download": "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-windows-amd64.exe"
+  },
+  "images": {
+    "node": "m.daocloud.io/docker.io/kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+    "helper": "m.daocloud.io/docker.io/library/busybox:1.37.0"
+  },
+  "nodes": [
+    {
+      "name": "retail-kind-control-plane",
+      "role": "control-plane",
+      "cpus": 2,
+      "memoryMiB": 2048
+    },
+    {
+      "name": "retail-kind-worker",
+      "role": "worker",
+      "cpus": 2,
+      "memoryMiB": 3072
+    },
+    {
+      "name": "retail-kind-worker2",
+      "role": "worker",
+      "cpus": 2,
+      "memoryMiB": 3072
+    }
+  ],
+  "budget": {
+    "enabled": true,
+    "systemReserved": {
+      "cpu": "100m",
+      "memory": "256Mi"
+    },
+    "kubeReserved": {
+      "cpu": "100m",
+      "memory": "128Mi"
+    },
+    "evictionHard": {
+      "memory.available": "100Mi",
+      "nodefs.available": "10%",
+      "nodefs.inodesFree": "5%"
+    }
+  },
+  "workspace": {
+    "stateDir": ".local/kind-cluster",
+    "evidenceDir": ".evidence"
+  },
+  "checks": {
+    "minHostFreeMiB": 5120,
+    "vmReserveMiB": 4096,
+    "minDiskGiB": 20
+  },
+  "smoke": {
+    "namespace": "selection-desktop",
+    "serviceAccount": "selection-probe",
+    "service": "selection-server",
+    "serverNode": "retail-kind-worker",
+    "clientNode": "retail-kind-worker2",
+    "port": 8080,
+    "payload": "desktop-kind-ok"
+  },
+  "probes": {
+    "cpuOver": "2500m",
+    "memoryOver": "4Gi",
+    "withinCpu": "100m",
+    "withinMemory": "64Mi",
+    "expectOverBudgetPending": true,
+    "targetNode": "retail-kind-worker"
+  },
+  "timeouts": {
+    "createSeconds": 360,
+    "kindWaitSeconds": 180,
+    "readySeconds": 90,
+    "allocatableSeconds": 120,
+    "imagePullSeconds": 600,
+    "imageLoadSeconds": 180
+  }
+}

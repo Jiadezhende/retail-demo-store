@@ -43,3 +43,7 @@ workshop/1-Personalization/generate_interactions_personalize_offers.py
 dist
 *.code-workspace
 datasets/1.4/images/*
+
+# 课程材料：运行状态与运行产物，不入库
+course/.local/
+course/.evidence/
