@@ -156,11 +156,7 @@ Docker Desktop 重启后的手动恢复流程：`docker desktop start` → 若 k
 - `status`（无 `--check`）只读；`--check` 是破坏性验收，不是日常探针。
 - `course/.evidence/` 与 `course/.local/` 不入库；正式实验记录由 D 在 `course/docs/experiments/` 归档。
 - T01 自有功能验收、真实 B2 联调、S0 参数冻结、16GB 宿主机复现分别登记，不能以任一项替代其他项。
-- 离线测试：在 `course/src` 运行
-  ```powershell
-  python -B -m unittest lib.test_config lib.test_kubernetes cli.test_cli `
-    cli.deploy.test_manifest cli.deploy.test_modes cli.deploy.test_selfcheck -v
-  ```
+- 离线测试：命令与放置规则见[代码空间](../../src/README.md)附录 B（`unittest discover`，测试与被测模块同包），不在此重复。
 
 ## 已知限制
 
