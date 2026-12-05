@@ -106,11 +106,7 @@
 
 - CLI 启动时校验指针、必填键、targets 唯一性；渲染后校验 namespace/quota 唯一、业务集合、镜像覆盖、PVC claim、固定副本键。
 - 本地渲染检查：`kubectl kustomize course/deploy/retail/overlays/local`。
-- 离线测试：在 `course/src` 运行
-  ```powershell
-  python -B -m unittest lib.test_config lib.test_kubernetes cli.test_cli `
-    cli.deploy.test_manifest cli.deploy.test_modes cli.deploy.test_selfcheck -v
-  ```
+- 离线测试：命令与放置规则见[代码空间](../src/README.md)附录 B（`unittest discover`，测试与被测模块同包），不在此重复。
 - 部署入口仍是 `python -B -m cli deploy fixed`；命令面与 JSON 输出契约不变。
 
 ## 7. 生成物

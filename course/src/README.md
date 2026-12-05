@@ -58,6 +58,7 @@ python -m cli（A/B/C，四组子命令）
 5. `experiments` 只通过 subprocess 调 `python -m cli ...`，可依赖 `lib` 处理记录与清单，**不得 import `cli.*` 或 `autoscaler`，也不得直接访问集群或改副本**。
 6. 模式是代码接口，参数是数据：CLI 不把参数写进清单，也不把清单写进代码。
 7. 集群调度观测只经 CLI：状态、服务级与 Pod 级查询、事件流、窗口指标都由 `cli` 提供，外部工具不直接调 kubectl 或集群 API 取数。
+8. 测试跟着被测模块走：`test_<模块>.py` 放在被测代码所在包内（如 `cli/deploy/test_manifest.py` 与 `cli/deploy/` 同目录），不设独立 `tests/` 目录；批量入口统一用 `unittest discover`，不维护模块清单（开发时可单独运行某个模块）。测试只做离线断言，不访问集群、不写证据目录。
 
 ## 2. libs
 
@@ -312,9 +313,8 @@ python -B -m cli load run --plan plans/smoke.json
 python -B -m experiments run --matrix plans/modes.json
 ```
 
-离线测试：
+离线测试（在 `course/src` 下运行，发现与放置规则见硬约束 8）：
 
 ```powershell
-python -B -m unittest lib.test_config lib.test_kubernetes cli.test_cli `
-  cli.deploy.test_manifest cli.deploy.test_modes cli.deploy.test_selfcheck -v
+python -B -m unittest discover -s . -p "test_*.py" -v
 ```
