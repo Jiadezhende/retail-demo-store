@@ -67,6 +67,18 @@ kind 节点由 kubeadm 创建，kubelet 的 systemd 服务通过 `--config=/var/
 - `evictionHard` 的 `memory.available` 仍相对虚拟机 `/proc/meminfo` 判断，真实内存压力会先撞外层 cgroup，而不是 kubelet 驱逐。
 - 因此不能把校正理解为“节点真的多了这么多可用内存”。
 
+## Docker Desktop 重启后的重校
+
+Capacity 在两次启动之间可能变化（实测见过几 KiB 的 `MemTotal` 漂移）。旧 `systemReserved` 是按上次 Capacity 写的 mask，Capacity 一变，`Allocatable` 就偏离预期值，平台入口会以 `Allocatable correction lost` 拒绝继续。
+
+保留数据的恢复方式：
+
+```powershell
+python -u course/skills/kind-cluster/scripts/kind_cluster.py correct --config course/skills/kind-cluster/assets/cluster.json
+```
+
+`correct` 只对 ownership 标记与 kind 标签匹配的既有集群操作：读取当前 `Capacity`，重算每个节点的 mask 与 `systemReserved`，重启 kubelet，等待三节点 Ready 且 Allocatable 精确收敛；不重建集群、不触碰工作负载/PVC。证据写在 `course/.evidence/<UTC>-budget-correction/`（`before-nodes.json`、`budget-correction.json`、`corrected-nodes.json`、`result.json`）。
+
 ## 失败模式
 
 | 现象 | 原因与处理 |
@@ -75,6 +87,7 @@ kind 节点由 kubeadm 创建，kubelet 的 systemd 服务通过 `--config=/var/
 | Allocatable 不变 | kubelet 未重启、配置路径不对，或写入了错误字段；检查 `state/private/*-config-before.json` 与 `corrected-nodes.json` |
 | 收敛超时 | 节点未 Ready 或配置被 kubelet 拒绝；看 kubelet 日志与 `configz` |
 | 预期值与实际差几 MiB | 内存按字节计算，注意 `Ki/Mi/Gi` 与 `evictionHard` 项的叠加 |
+| Docker Desktop 重启后 Allocatable 偏离 | 虚拟机 Capacity 变了；先跑 `correct`，不要放宽平台校验或重建集群 |
 
 ## 版本与环境相关性
 

@@ -5,6 +5,8 @@ Commands:
   check    Environment and capacity checks only; changes nothing except evidence.
   build    Preflight, create cluster, apply per-node limits, correct kubelet Allocatable,
            run DNS/Service smoke tests and scheduling probes, collect evidence, clean up.
+  correct  Recompute kubelet budget correction on an existing retained cluster after the
+           Docker Desktop VM capacity changes (for example after a Desktop restart).
   cleanup  Remove only the cluster and network this tool created.
 
 The tool refuses to touch pre-existing objects: every created container/network carries
@@ -678,6 +680,45 @@ def build(ctx, keep=False):
             log(ctx, f'cluster kept (marker present); kubeconfig: {ctx.kubeconfig}')
 
 
+def correct_existing(ctx):
+    """在已保留的集群上按当前 Capacity 重新校正 kubelet 预算，不重建集群。"""
+    marker = ctx.state / 'private' / 'owned'
+    if not marker.exists():
+        raise RuntimeError('ownership marker missing; refusing to correct a cluster this tool did not create')
+    containers = json.loads(docker(ctx, 'inspect', *[n['name'] for n in ctx.nodes]).stdout)
+    for container in containers:
+        labels = (container.get('Config') or {}).get('Labels') or {}
+        if labels.get(KIND_LABEL) != ctx.cluster:
+            raise RuntimeError(f"ownership mismatch; preserving container {container.get('Name')}")
+
+    stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+    ctx.evidence = ctx.evidence / f'{stamp}-budget-correction'
+    ctx.evidence.mkdir(parents=True, exist_ok=True)
+    log(ctx, 're-correcting kubelet budget on the retained cluster')
+    current = json.loads(k(ctx, 'get', 'nodes', '-o', 'json').stdout)
+    names = {n['metadata']['name'] for n in current['items']}
+    expected_names = {n['name'] for n in ctx.nodes}
+    if names != expected_names:
+        raise RuntimeError(f'cluster node identity changed: {sorted(names)} != {sorted(expected_names)}')
+    save(ctx, 'before-nodes.json', current)
+    expected = correct_budget(ctx, current)
+    corrected = json.loads(k(ctx, 'get', 'nodes', '-o', 'json').stdout)
+    save(ctx, 'corrected-nodes.json', corrected)
+    allocatable = {n['metadata']['name']: n['status']['allocatable'] for n in corrected['items']}
+    passed = all(parse_cpu(v['cpu']) == expected[name]['cpuMilli'] and
+                 parse_memory(v['memory']) == expected[name]['memoryBytes']
+                 for name, v in allocatable.items())
+    save(ctx, 'result.json', {
+        'cluster': ctx.cluster, 'mode': 'correct-existing', 'nodes': len(ctx.nodes),
+        'allocatable': allocatable, 'expectedAllocatable': expected,
+        'configSha256': sha256_file(ctx.config_path), 'scriptSha256': sha256_file(Path(__file__).resolve()),
+        'passed': passed,
+        'scope': 'kubelet budget re-correction only; does not rebuild the cluster or touch workloads/PVC',
+    })
+    log(ctx, f'budget re-correction passed={passed}; evidence {ctx.evidence}')
+    return 0 if passed else 2
+
+
 # --------------------------------------------------------------------------- cleanup
 
 
@@ -710,7 +751,7 @@ def cleanup(ctx):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['check', 'build', 'cleanup'])
+    parser.add_argument('command', choices=['check', 'build', 'correct', 'cleanup'])
     parser.add_argument('--config', default=str(DEFAULT_CONFIG), help='cluster.json path')
     parser.add_argument('--keep', action='store_true', help='keep the cluster after a successful build')
     args = parser.parse_args(argv)
@@ -728,6 +769,8 @@ def main(argv=None):
         if args.command == 'cleanup':
             cleanup(ctx)
             return 0
+        if args.command == 'correct':
+            return correct_existing(ctx)
         return build(ctx, keep=args.keep)
     except Exception as exc:
         traceback.print_exc()
