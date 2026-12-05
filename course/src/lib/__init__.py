@@ -1,1 +1,1 @@
-"""共用技术库；不得依赖 capacity_scheduler 或 scripts。"""
+"""共用技术库；不得依赖 autoscaler 或 scripts。"""
