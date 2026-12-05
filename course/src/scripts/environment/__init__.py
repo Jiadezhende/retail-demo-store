@@ -1,19 +1,25 @@
-"""environment 脚本接口；实现与 CLI 参数均待补齐。"""
+"""T01 环境公开接口；所有修改操作通过集群 Lease 串行执行。"""
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
 
 def deploy(config: Path) -> Mapping[str, object]:
-    """TODO(A): 部署与核验；遵守阶段确认边界，复用现有集群工具。"""
-    raise NotImplementedError("TODO(A): 实现 environment.deploy")
+    """在已获准的第二阶段部署固定副本商城；镜像须先经 images 准备。"""
+    from .retail import RetailEnvironment
+
+    return RetailEnvironment(config, "deploy").deploy()
 
 
 def restore(config: Path) -> Mapping[str, object]:
-    """TODO(A): 恢复实验初始状态并保存核验结果。"""
-    raise NotImplementedError("TODO(A): 实现 environment.restore")
+    """停止写入，清空已登记卷内业务数据，保留 PVC/PV 并返回 B0。"""
+    from .retail import RetailEnvironment
+
+    return RetailEnvironment(config, "restore").restore()
 
 
 def switch_mode(config: Path, *, mode: Literal["B0", "B1", "B2"]) -> Mapping[str, object]:
-    """TODO(A): 先停旧控制方并确认停止，再启用新模式；通过公开入口控制 B2。"""
-    raise NotImplementedError("TODO(A): 实现 environment.switch_mode")
+    """先校验目标，再停旧控制方并确认停止，最后启用新模式。"""
+    from .retail import RetailEnvironment
+
+    return RetailEnvironment(config, "switch").switch_mode(mode)
