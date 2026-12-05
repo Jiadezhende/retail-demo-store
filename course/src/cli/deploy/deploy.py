@@ -1,77 +1,21 @@
 """声明式部署入口：首次安装、已有环境恢复或切换模式。"""
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 
 from lib.config import load, sha256_file
 from lib.kubernetes import effective_requests, quantity
 
-from . import (OWNER, REPO_ROOT, Environment, command_run, manifest_sha256,
-               mode_name, require)
-from . import images, probes, status
+from . import OWNER, Environment, command_run, manifest_sha256, mode_name, require
+from . import images, manifest, probes, status
 from .modes import (assert_only_owner, live_mode, metrics_available,
                     moderegistry, reservation_replicas, stop_controllers)
 
-BACKENDS = ("carts-dynamodb", "checkout-redis", "orders-postgresql")
-
-
-def _documents(text: str) -> list[Mapping]:
-    decoder = json.JSONDecoder()
-    result: list[Mapping] = []
-    while text.strip():
-        text = text.lstrip()
-        obj, end = decoder.raw_decode(text)
-        result.extend(obj["items"] if obj.get("kind") == "List" else [obj])
-        text = text[end:]
-    return result
-
 
 def render(env: Environment) -> list[Mapping]:
-    """渲染商城清单并注入镜像、副本、配额与配置摘要。"""
-    manifest = env.deploy_dir / "base/kubernetes.yaml"
-    require(sha256_file(manifest) == env.upstream["manifestSha256"], "Upstream manifest digest changed")
-    yaml_text = env.run_logged(["kubectl", "kustomize", str(REPO_ROOT / str(env.config["overlay"]))])
-    output = env.cluster.run(["create", "--dry-run=client", "--validate=false", "-f", "-", "-o", "json"],
-                             stdin=yaml_text)
-    items = _documents(output)
-    settings = {(item["kind"], item["metadata"]["name"]): item.get("data", {})
-                for item in items if item["kind"] in ("ConfigMap", "Secret")}
-    image_map = {image["upstream"]: image["localRef"] for image in load(env.image_lock_path)["images"]}
-    fixed = env.params("fixed")["replicas"]
-    workloads = []
-    for item in items:
-        item["metadata"].setdefault("labels", {}).update(OWNER)
-        if item["kind"] == "ResourceQuota" and env.config.get("businessQuota"):
-            item["spec"]["hard"] = env.config["businessQuota"]
-        if item["kind"] not in ("Deployment", "StatefulSet"):
-            continue
-        dependencies = []
-        for container in item["spec"]["template"]["spec"]["containers"]:
-            for ref in container.get("envFrom", []):
-                for field, kind in (("configMapRef", "ConfigMap"), ("secretRef", "Secret")):
-                    if field in ref:
-                        key = (kind, ref[field]["name"])
-                        dependencies.append([list(key), settings.get(key, {})])
-        if dependencies:
-            digest = hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode()).hexdigest()
-            item["spec"]["template"]["metadata"].setdefault("annotations", {})["course.retail/config-sha256"] = digest
-        item["spec"]["replicas"] = int(fixed.get(item["metadata"]["name"], 1))
-        workloads.append(item["metadata"]["name"])
-        for container in item["spec"]["template"]["spec"]["containers"]:
-            container["image"] = image_map[container["image"]]
-            container["imagePullPolicy"] = "Never"
-            resources = container.get("resources", {})
-            require(resources.get("requests", {}).get("cpu") and resources.get("requests", {}).get("memory"),
-                    f"{item['metadata']['name']}: CPU and memory requests are required")
-    expected = set(env.business_services) | set(BACKENDS)
-    require(set(workloads) == expected, "Rendered workload set changed")
-    require(not any(item["metadata"]["name"] in ("catalog-mysql", "orders-rabbitmq", "catalog-db")
-                    for item in items), "Removed dependencies reappeared")
-    env.save("rendered", items)
-    return items
+    """渲染商城清单并注入镜像、目标副本与配置摘要。"""
+    return manifest.render(env)
 
 
 def preflight(env: Environment, items: Sequence[Mapping]) -> dict:
@@ -125,17 +69,17 @@ def preflight(env: Environment, items: Sequence[Mapping]) -> dict:
     })  # type: ignore[return-value]
 
 
-def setup_platform(env: Environment, *, reservation: int = 1) -> dict:
+def setup_lab(env: Environment, *, reservation: int = 1) -> dict:
     """确保 Metrics Server、控制预留、控制配额与 T03 所需的 SA/RBAC 存在。"""
     images.prepare_metrics(env)
-    metric = env.platform["metrics"]  # type: ignore[index]
-    path = env.deploy_dir / str(metric["manifest"])
+    metric = env.metrics_config
+    path = env.resolve(metric["manifest"])
     require(sha256_file(path) == metric["manifestSha256"], "Metrics manifest digest changed")
     ref = str(metric["image"])
     info = json.loads(env.docker_run("image", "inspect", ref))[0]
-    local = "retail-course/metrics-server:v0.8.0-" + info["Id"].split(":")[1][:12]
+    local = f"retail-course/metrics-server:{metric['version']}-{info['Id'].split(':')[1][:12]}"
     control_plane = [node["name"] for node in env.cluster_config["nodes"] if node["role"] == "control-plane"]
-    objects = _documents(env.cluster.run([
+    objects = manifest.documents(env.cluster.run([
         "create", "--dry-run=client", "--validate=false", "-f", str(path), "-o", "json",
     ]))
     for obj in objects:
@@ -160,12 +104,13 @@ def setup_platform(env: Environment, *, reservation: int = 1) -> dict:
     env.cluster.apply(objects, dry_run=False)
     env.cluster.wait_workload("deployment", "metrics-server", namespace="kube-system")
 
-    reserve = env.platform["controlRequests"]  # type: ignore[index]
+    reserve = env.control_plane["controlRequests"]
+    control_quota = str(env.control_plane["controlQuotaName"])
     name = env.reservation
     labels = {**OWNER, "app.kubernetes.io/name": name}
     control_objects = [
         {"apiVersion": "v1", "kind": "ResourceQuota",
-         "metadata": {"name": "control-budget", "namespace": env.control_ns, "labels": OWNER},
+         "metadata": {"name": control_quota, "namespace": env.control_ns, "labels": OWNER},
          "spec": {"hard": {"requests.cpu": reserve["cpu"], "requests.memory": reserve["memory"]}}},
         {"apiVersion": "apps/v1", "kind": "Deployment",
          "metadata": {"name": name, "namespace": env.control_ns, "labels": labels},
@@ -184,7 +129,7 @@ def setup_platform(env: Environment, *, reservation: int = 1) -> dict:
     env.cluster.wait_workload("deployment", name, namespace=env.control_ns)
     setup_b2_contract(env)
     env.cluster.wait_for("Metrics API ready", lambda: metrics_available(env), timeout=150)
-    return env.save("platform", {"reservation": name, "requests": reserve, "metrics": {"localRef": local}})  # type: ignore[return-value]
+    return env.save("lab", {"reservation": name, "requests": reserve, "metrics": {"localRef": local}})  # type: ignore[return-value]
 
 
 def setup_b2_contract(env: Environment) -> dict:
@@ -224,7 +169,7 @@ def setup_b2_contract(env: Environment) -> dict:
     return env.save("b2-contract", {
         "namespace": env.control_ns, "deployment": env.controller, "serviceAccount": env.controller,
         "businessNamespace": env.namespace, "targets": targets,
-        "requests": env.platform["controlRequests"], "strategy": "Recreate", "replicas": 1,
+        "requests": env.control_plane["controlRequests"], "strategy": "Recreate", "replicas": 1,
         "entrypoint": ["python", "-B", "-m", "autoscaler.main", "start", "--config", "<container-config-path>"],
         "shutdownContract": "SIGTERM-quiesce-before-exit",
         "status": "RBAC/contract ready; real controller image, implementation and integration pending T03",
@@ -250,6 +195,7 @@ def install_baseline(env: Environment, items: Sequence[Mapping]) -> dict:
 
 
 def verify(env: Environment) -> dict:
+    catalog = env.catalog()
     pods = env.cluster.get("pods", namespace=env.namespace)["items"]
     pvc = env.cluster.get("pvc", namespace=env.namespace)["items"]
     deployments = env.cluster.get("deployment", namespace=env.namespace)["items"]
@@ -258,13 +204,17 @@ def verify(env: Environment) -> dict:
     env.save("pods", pods)
     env.save("pvc", pvc)
     env.save("workloads", deployments + stateful)
-    require(len(deployments) == 7 and len(stateful) == 1, "Unexpected workload set")
-    require(len(pvc) == 3 and all(claim["status"]["phase"] == "Bound" for claim in pvc), "PVCs are not bound")
+    require(len(deployments) == catalog.deployment_count
+            and len(stateful) == catalog.statefulset_count, "Unexpected workload set")
+    live_names = {item["metadata"]["name"] for item in deployments + stateful}
+    require(live_names == catalog.workload_names, "Live workload set differs from rendered manifest")
+    require(len(pvc) == len(catalog.restore_volumes)
+            and all(claim["status"]["phase"] == "Bound" for claim in pvc), "PVCs are not bound")
     active = [pod for pod in pods if not pod["metadata"].get("deletionTimestamp")
               and pod["status"]["phase"] not in ("Succeeded", "Failed")]
-    require(len(active) >= 8 and all(
-        any(condition["type"] == "Ready" and condition["status"] == "True"
-            for condition in pod["status"].get("conditions", [])) for pod in active), "Pods are not all Ready")
+    require(all(any(condition["type"] == "Ready" and condition["status"] == "True"
+                    for condition in pod["status"].get("conditions", [])) for pod in active),
+            "Pods are not all Ready")
     mode = live_mode(env)
     require(mode in ("fixed", "hpa", "autoscaler"), "Platform has incomplete or conflicting controller state")
     desired_total = 0
@@ -274,12 +224,16 @@ def verify(env: Environment) -> dict:
         name = workload["metadata"]["name"]
         desired = workload["spec"].get("replicas", 1)
         desired_total += desired
-        if name in env.targets and mode != "fixed":
-            require(hpa_params["minReplicas"] <= desired <= hpa_params["maxReplicas"],
-                    "Target replicas outside shared bounds")
-        elif name in env.business_services or name in BACKENDS:
-            expected = int(fixed.get(name, 1))
-            require(desired == expected, "Fixed replica allocation changed: " + name)
+        if name in env.targets:
+            require(name in fixed, "fixed: missing target replica count: " + name)
+            if mode == "fixed":
+                require(desired == int(fixed[name]), "Fixed replica allocation changed: " + name)
+            else:
+                require(hpa_params["minReplicas"] <= desired <= hpa_params["maxReplicas"],
+                        "Target replicas outside shared bounds")
+        else:
+            require(desired == int(catalog.baseline_replicas[name]),
+                    "Baseline replica allocation changed: " + name)
         status_obj = workload.get("status", {})
         require(status_obj.get("observedGeneration", 0) >= workload["metadata"]["generation"]
                 and status_obj.get("replicas", 0) == desired
@@ -297,7 +251,8 @@ def verify(env: Environment) -> dict:
                     "HPA configuration drift")
     return env.save("verify-result", {
         "passed": True, "namespace": env.namespace, "readyPods": len(active),
-        "boundPVCs": len(pvc), "hpaCount": len(hpas), "businessServices": env.business_services,
+        "boundPVCs": len(pvc), "hpaCount": len(hpas),
+        "businessServices": catalog.business_services,
         "mode": mode,
         "metricsApiInstalled": bool(env.cluster.apiservice("v1beta1.metrics.k8s.io")),
     })  # type: ignore[return-value]
@@ -308,9 +263,9 @@ def _mode_objects(env: Environment, mode: str) -> list[Mapping]:
         import cli.deploy.modes.hpa as hpa_mode
         return list(hpa_mode.objects(env))
     if mode == "autoscaler":
-        config = env.platform.get("controller")
+        config = env.control_plane.get("controller")
         if isinstance(config, Mapping) and config.get("manifest"):
-            return [load(env.deploy_dir / str(config["manifest"]))]  # type: ignore[list-item]
+            return [load(env.resolve(config["manifest"]))]  # type: ignore[list-item]
     return []
 
 
@@ -354,7 +309,7 @@ def _run(env: Environment, *, mode: str, smoke: bool) -> dict:
         target_reservation = reservation_replicas(env, target)
         if current == "missing":
             env.ensure_namespace(env.namespace)
-            setup_platform(env, reservation=target_reservation)
+            setup_lab(env, reservation=target_reservation)
             items = render(env)
             preflight(env, items)
             install_baseline(env, items)
@@ -362,7 +317,7 @@ def _run(env: Environment, *, mode: str, smoke: bool) -> dict:
             if target != "fixed":
                 switch(env, target)
         else:
-            setup_platform(env, reservation=target_reservation)
+            setup_lab(env, reservation=target_reservation)
             if target != current:
                 switch(env, target)
             elif target == "fixed":

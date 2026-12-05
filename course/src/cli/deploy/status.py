@@ -52,10 +52,11 @@ def snapshot(env: Environment) -> dict:
 
 def budget_snapshot(env: Environment) -> dict:
     """按实时 Node/Pod requests 生成资源预算表（不是实际用量）。"""
-    data = read_resources(kubeconfig=env.kubeconfig_path, context=str(env.config["context"]),
+    data = read_resources(kubeconfig=env.kubeconfig_path, context=env.context,
                           namespace=env.namespace, deployments=env.business_services, timeout_seconds=30)
     env.save("resources", data)
-    quota = env.cluster.get("resourcequota", "retail-budget", namespace=env.namespace)["spec"]["hard"]
+    quota_name = str(env.catalog().quota["metadata"]["name"])
+    quota = env.cluster.get("resourcequota", quota_name, namespace=env.namespace)["spec"]["hard"]
     categories = {key: [] for key in ("system", "backends", "fixedBusiness", "targets", "control")}
     for pod in data["pods"]:
         if pod["status"]["phase"] in ("Succeeded", "Failed"):
@@ -92,18 +93,18 @@ def budget_snapshot(env: Environment) -> dict:
         request = effective_requests(pod)
         other = {key: other[key] + request[key] for key in other}
     for key in available:
-        require(quantity(quota["requests." + key]) + quantity(env.platform["controlRequests"][key]) + other[key] <= available[key],
+        require(quantity(quota["requests." + key]) + quantity(env.control_plane["controlRequests"][key]) + other[key] <= available[key],
                 f"Shared {key} budget cannot fit")
     report = {
         "passed": True, "observedAt": utc().isoformat(),
-        "businessQuota": quota, "controlReserved": env.platform["controlRequests"],
+        "businessQuota": quota, "controlReserved": env.control_plane["controlRequests"],
         "nodeResources": data["nodeResources"], "categories": categories,
         "parameters": {"fixed": env.params("fixed"), "hpa": env.params("hpa"), "autoscaler": env.params("autoscaler")},
         "controlUsage": control_usage(env),
         "note": "Control reservation is counted once; requests budget is not actual usage. Formal parameters await S0.",
     }
     lines = ["# T01 resource budget snapshot", "", "Observed UTC: " + report["observedAt"], "",
-             "Source: environment.json, cluster.json, live Node/Pod requests; not actual usage.", "",
+             "Source: index.json, lab/control-plane.json, cluster.json, rendered quota, live Node/Pod requests; not actual usage.", "",
              "| Node | Allocatable CPU m | Committed CPU m | Free CPU m | Allocatable Mi | Committed Mi | Free Mi |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for node in data["nodeResources"]:

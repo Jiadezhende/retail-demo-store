@@ -1,4 +1,4 @@
-"""停止商城：先停控制方，再把全部业务与后端副本缩到 0，保留数据与集群。"""
+"""停止商城：先停控制方，再把全部业务与后端副本缩到 0；保留数据与集群。"""
 from __future__ import annotations
 
 from . import Environment, command_run, require, utc
@@ -6,22 +6,21 @@ from . import status
 from .modes import stop_controllers
 
 
-def stop_platform(env: Environment) -> dict:
+def stop_workloads(env: Environment) -> dict:
     env.check_lease()
     before = status.snapshot(env)
     stop_controllers(env)
-    workloads = list(env.business_services) + [volume["workload"] for volume in env.restore_volumes]
-    for name in workloads:
-        kind = "statefulset" if name == "orders-postgresql" else "deployment"
-        env.cluster.scale(kind, name, 0, namespace=env.namespace)
-    for name in workloads:
-        kind = "statefulset" if name == "orders-postgresql" else "deployment"
-        env.cluster.wait_workload(kind, name, namespace=env.namespace, replicas=0)
+    workloads = env.workloads
+    for workload in workloads:
+        env.cluster.scale(workload["kind"], workload["name"], 0, namespace=env.namespace)
+    for workload in workloads:
+        env.cluster.wait_workload(workload["kind"], workload["name"], namespace=env.namespace, replicas=0)
     reservation = int(env.params("fixed")["reservationReplicas"])
     env.cluster.scale("deployment", env.reservation, reservation, namespace=env.control_ns)
     env.cluster.wait_workload("deployment", env.reservation, namespace=env.control_ns, replicas=reservation)
     pvc = env.cluster.get("pvc", namespace=env.namespace)["items"]
-    require({claim["metadata"]["name"] for claim in pvc} == {volume["claim"] for volume in env.restore_volumes},
+    expected = {volume["claim"] for volume in env.restore_volumes}
+    require({claim["metadata"]["name"] for claim in pvc} == expected,
             "Unexpected PVC set while stopping")
     require(all(claim["status"]["phase"] == "Bound" for claim in pvc), "PVCs are not bound after stop")
     nodes = env.cluster.nodes()
@@ -35,15 +34,19 @@ def stop_platform(env: Environment) -> dict:
     require(not active, "Business Pods are still active")
     require(env.cluster.get_optional("namespace", env.namespace), "Business namespace was removed")
     require(env.cluster.get_optional("namespace", env.control_ns), "Control namespace was removed")
+    stopped = {}
+    for workload in workloads:
+        obj = env.cluster.get_optional(workload["kind"], workload["name"], env.namespace) or {}
+        stopped[workload["name"]] = {
+            "desired": (obj.get("spec") or {}).get("replicas", 0),
+            "ready": (obj.get("status") or {}).get("readyReplicas", 0),
+        }
     result = {
         "passed": True,
         "action": "stop-retail-workloads",
         "namespace": env.namespace,
         "modeBefore": before.get("mode"),
-        "stoppedWorkloads": {name: {
-            "desired": (env.cluster.get_optional(kind_of(name), name, env.namespace) or {}).get("spec", {}).get("replicas", 0),
-            "ready": (env.cluster.get_optional(kind_of(name), name, env.namespace) or {}).get("status", {}).get("readyReplicas", 0),
-        } for name in workloads},
+        "stoppedWorkloads": stopped,
         "activePods": len(active),
         "pvc": {claim["metadata"]["name"]: {
             "uid": claim["metadata"]["uid"],
@@ -65,14 +68,10 @@ def stop_platform(env: Environment) -> dict:
     return result
 
 
-def kind_of(name: str) -> str:
-    return "statefulset" if name == "orders-postgresql" else "deployment"
-
-
 def run() -> dict:
     return command_run("stop", lambda env: _run(env))
 
 
 def _run(env: Environment) -> dict:
     with env.mutation():
-        return stop_platform(env)
+        return stop_workloads(env)

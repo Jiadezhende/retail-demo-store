@@ -26,13 +26,15 @@ def _present(env: Environment, ref: str) -> bool:
 
 
 def prepare(env: Environment) -> dict:
-    """校验/锁定官方与后端镜像，必要时拉取、打标签并导入工作节点。"""
+    """校验/锁定渲染清单中的镜像，必要时拉取、打标签并导入工作节点。"""
     previous = {image["name"]: image for image in load(env.image_lock_path)["images"]} if env.image_lock_path.exists() else {}
     locked = []
-    for image in env.config["images"]:  # type: ignore[index]
-        old = previous.get(image["name"])
-        ref = old["pullRef"] if old else image["pull"]
-        env.log(f"Preparing {image['name']}: {ref}")
+    for image in env.container_images:
+        name = str(image["name"])
+        source = str(image["image"])
+        old = previous.get(name)
+        ref = old["pullRef"] if old else source
+        env.log(f"Preparing {name}: {ref}")
         if not _present(env, ref):
             for attempt in range(3):
                 try:
@@ -41,20 +43,23 @@ def prepare(env: Environment) -> dict:
                 except DeploymentError:
                     if attempt == 2:
                         raise
-                    env.log(f"Retrying the same approved source for {image['name']}")
+                    env.log(f"Retrying the same approved source for {name}")
         info = _inspect(env, ref)
         require(info["Os"] == "linux" and info["Architecture"] == "amd64", "Unexpected image platform")
-        prefix = image["pull"].rsplit(":", 1)[0] + "@"
+        prefix = (source.split("@", 1)[0] if "@" in source else source.rsplit(":", 1)[0]) + "@"
         digest = next((value for value in info.get("RepoDigests", []) if value.startswith(prefix)), None)
-        require(digest, f"Missing registry digest for {image['name']}")
+        require(digest, f"Missing registry digest for {name}")
         if old:
             require(info["Id"] == old["imageId"], "Locked image content changed")
-        tag = image["upstream"].rsplit(":", 1)[1]
-        local_ref = f"retail-course/{image['name']}:{tag}-{info['Id'].split(':')[1][:12]}"
+        tag_source = source.rsplit("@", 1)[0] if "@" in source else source
+        _, _, tag = tag_source.rpartition(":")
+        require(tag and "/" not in tag, f"Image reference needs a tag: {source}")
+        local_ref = f"retail-course/{name}:{tag}-{info['Id'].split(':')[1][:12]}"
         env.docker_run("tag", ref, local_ref)
-        locked.append({**image, "pullRef": digest, "imageId": info["Id"], "localRef": local_ref})
+        locked.append({"name": name, "pullRef": digest,
+                       "imageId": info["Id"], "localRef": local_ref})
         env.save("images-progress", {"images": locked})
-    value = {"platform": "linux/amd64", "images": locked}
+    value = {"images": locked}
     write_json_atomic(env.image_lock_path, value)
     if not _node_images_ready(env, locked):
         env.kind_load([image["localRef"] for image in locked])
@@ -80,16 +85,16 @@ def _node_images_ready(env: Environment, locked: list[dict]) -> bool:
 
 def prepare_metrics(env: Environment) -> dict:
     """准备锁定版本的 Metrics Server 镜像并导入控制平面。"""
-    metric = env.platform["metrics"]  # type: ignore[index]
-    path = env.deploy_dir / str(metric["manifest"])
+    metric = env.metrics_config
+    path = env.resolve(metric["manifest"])
     require(sha256_file(path) == metric["manifestSha256"], "Metrics manifest digest changed")
     ref = str(metric["image"])
     if not _present(env, ref):
         env.docker_run("pull", ref, timeout=600)
     info = _inspect(env, ref)
     require(info["Os"] == "linux" and info["Architecture"] == "amd64", "Metrics image platform mismatch")
-    local = "retail-course/metrics-server:v0.8.0-" + info["Id"].split(":")[1][:12]
+    local = f"retail-course/metrics-server:{metric['version']}-{info['Id'].split(':')[1][:12]}"
     env.docker_run("tag", ref, local)
     control_plane = [node["name"] for node in env.cluster_config["nodes"] if node["role"] == "control-plane"]
     env.kind_load([local], nodes=control_plane)
-    return env.save("platform-image", {"pullRef": ref, "localRef": local, "imageId": info["Id"]})  # type: ignore[return-value]
+    return env.save("lab-image", {"pullRef": ref, "localRef": local, "imageId": info["Id"]})  # type: ignore[return-value]

@@ -11,7 +11,9 @@
 | [TEAM.md](TEAM.md) | 主线：共同前提、T01—T06 任务清单、四人职责、两周交付节点、接口约定、实验场景、平台当前状态 | 领任务、看分工与排期、确认口径与状态 |
 | [COLLABORATION.md](COLLABORATION.md) | 协作规范：目录归属、分支与提交、实验排期、数据归位、单一真源与文档同步 | 提代码、报数据、排实验 |
 | [代码空间](../src/README.md) | 四个包的结构、边界、记录模型与命令面 | 开发与接入代码 |
+| [部署配置总纲](../deploy/README.md) | 分层原则、索引指针、调参导航、跨域边与校验入口 | 改部署配置或判断某参数放哪 |
 | [商城部署](../deploy/retail/README.md) | 官方来源、Kustomize 覆盖、镜像锁、部署与模式切换验证 | 部署或复现商城 |
+| [实验台配置](../deploy/lab/README.md) | Metrics Server 清单、控制预留、租约与 T03 接入参数 | 改实验台参数或排查控制器接入 |
 | [tasks/](tasks/) | 六份任务需求 T01—T06：交付物、验收标准与协作边界 | 看某个任务要做到什么程度 |
 | [log/README.md](log/README.md) | 开发记录的命名、模板与写入规则 | 记录一次开发 |
 | [experiments/README.md](experiments/README.md) | 实验记录的目录、meta 模板与入库规则 | 归档一组实验 |
@@ -29,7 +31,12 @@ course/
 │  ├─ log/             开发记录（README.md 为规则与模板）
 │  └─ experiments/     实验记录（README.md 为规则与模板）
 ├─ src/                本期实验平台代码空间（见 src/README.md）
-├─ deploy/retail/      商城部署配置、锁文件与运行入口（见 README.md）
+├─ deploy/index.json   部署总入口（只放指针）
+├─ deploy/local.json   本机工具配置（证据目录）
+├─ deploy/README.md    分层原则、调参导航与校验入口
+├─ deploy/retail/      商城对象、锁文件与 Kustomize 覆盖（见 README.md）
+├─ deploy/lab/         实验台组件与参数（见 README.md）
+├─ deploy/control/     伸缩目标与三种模式的参数
 ├─ skills/             操作 skill 目录（一项一个 SKILL.md，不设清单页）
 ├─ .evidence/          运行产物，不入库
 └─ .local/             运行产物，不入库

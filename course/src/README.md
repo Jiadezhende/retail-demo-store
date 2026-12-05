@@ -88,6 +88,7 @@ cli/
 ├─ output.py           单 JSON、退出码、证据路径
 ├─ deploy/             部署、停止、恢复、状态、单服务副本
 │  ├─ deploy.py        安装或切换模式（deploy fixed/hpa/autoscaler）
+│  ├─ manifest.py      清单渲染与对象目录（Kustomize → 派生集合/卷/镜像）
 │  ├─ images.py        镜像准备（deploy 内部步骤）
 │  ├─ stop.py          业务副本缩到 0，保留数据（stop）
 │  ├─ status.py        当前状态；--check 跑环境检查（status）
@@ -152,14 +153,21 @@ cli/
 
 ```text
 course/deploy/
-├─ retail/                     商城与 CLI 组件（T01）
+├─ index.json                  部署总入口：只放指针
+├─ local.json                  本机工具配置：证据目录
+├─ README.md                   分层原则、调参导航与校验入口
+├─ retail/                     商城对象、上游锁、镜像锁与 Kustomize 覆盖（T01）
+│  ├─ base/kubernetes.yaml     官方发布清单原件
+│  └─ overlays/local/          namespace、配额、存储、应用配置、后端、镜像覆盖与 patch
+├─ lab/                        实验台：control-plane.json、metrics.json、metrics-server.yaml
 └─ control/
+   ├─ targets.json             伸缩目标（实验策略）
    ├─ fixed/params.json        固定副本数、预留副本
    ├─ hpa/params.json          HPA 参数、预留副本
-   └─ autoscaler/params.json   预留副本；控制器清单仍由 environment.json 的 platform.controller 指向 T03 交付物
+   └─ autoscaler/params.json   预留副本；控制器清单由 lab/control-plane.json 的 controller 指向 T03 交付物
 ```
 
-商城与 CLI 组件的部署入口见 [retail 部署说明](../deploy/retail/README.md)。
+商城对象以 `retail/overlays/local` 的 Kustomize 渲染结果为准：namespace、配额、业务/后端集合、PVC claim、镜像与基础副本都由渲染结果派生；`control/targets.json` 只登记实验用的伸缩目标，不定义 K8s 对象。控制命名空间、控制预算、Lease 与 Metrics Server 参数在 `lab/`，由代码生成对象时使用。分层与调参入口见[部署配置总纲](../deploy/README.md)。
 
 **集群边界**：集群本身的创建、预算校正与清理**不在 `cli` 内**，沿 `course/skills/kind-cluster` 执行；`cli deploy` 假设集群已就绪，只做节点身份、Allocatable 与 Ready 校验，失败即停。本地 UI 用 `kubectl port-forward`，不设命令。
 
@@ -308,5 +316,5 @@ python -B -m experiments run --matrix plans/modes.json
 
 ```powershell
 python -B -m unittest lib.test_config lib.test_kubernetes cli.test_cli `
-  cli.deploy.test_platform cli.deploy.test_modes cli.deploy.test_selfcheck -v
+  cli.deploy.test_manifest cli.deploy.test_modes cli.deploy.test_selfcheck -v
 ```

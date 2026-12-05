@@ -13,7 +13,7 @@ from . import assert_only_owner, reservation_replicas
 
 
 def _config(env: Environment) -> Mapping[str, object]:
-    config = env.platform.get("controller") if isinstance(env.platform, Mapping) else None
+    config = env.control_plane.get("controller")
     require(isinstance(config, Mapping) and config.get("manifest"),
             "B2 dependency unavailable: T03 controller has not been delivered")
     return config
@@ -22,7 +22,7 @@ def _config(env: Environment) -> Mapping[str, object]:
 def check(env: Environment) -> Mapping[str, object]:
     """校验 T03 控制器清单、镜像、预算与单一写入方；通过前不得停止旧控制方。"""
     config = _config(env)
-    path = env.deploy_dir / str(config["manifest"])
+    path = env.resolve(config["manifest"])
     require(path.is_file(), f"B2 manifest missing: {path}")
     obj = load(path)  # type: ignore[arg-type]
     require(obj.get("kind") == "Deployment" and obj["metadata"]["name"] == env.controller
@@ -41,10 +41,10 @@ def check(env: Environment) -> Mapping[str, object]:
     require("--config" in container.get("args", []), "B2 requires an explicit config")
     require(container.get("image") and ":latest" not in container["image"], "B2 requires a versioned image")
     resources = container.get("resources", {})
-    for key, value in env.platform["controlRequests"].items():  # type: ignore[union-attr]
+    for key, value in env.control_plane["controlRequests"].items():  # type: ignore[union-attr]
         require(quantity(resources.get("requests", {}).get(key, "0")) == quantity(value),
                 "B2 must replace the same reserved requests")
-    require(quantity(resources.get("limits", {}).get("memory", "0")) == quantity(env.platform["controlRequests"]["memory"]),  # type: ignore[index]
+    require(quantity(resources.get("limits", {}).get("memory", "0")) == quantity(env.control_plane["controlRequests"]["memory"]),  # type: ignore[index]
             "B2 requires its reserved memory limit")
     require(config.get("shutdownContract") == "SIGTERM-quiesce-before-exit", "B2 shutdown contract unacknowledged")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", str(config.get("imageId", ""))),
@@ -62,7 +62,7 @@ def check(env: Environment) -> Mapping[str, object]:
 def start(env: Environment) -> Mapping[str, object]:
     env.check_lease()
     controller = check(env)
-    path = env.deploy_dir / str(_config(env)["manifest"])
+    path = env.resolve(_config(env)["manifest"])
     obj = load(path)  # type: ignore[arg-type]
     obj.setdefault("metadata", {}).setdefault("labels", {}).update(OWNER)
     env.cluster.scale("deployment", env.reservation, reservation_replicas(env, "autoscaler"), namespace=env.control_ns)

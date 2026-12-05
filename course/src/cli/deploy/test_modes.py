@@ -11,7 +11,7 @@ class FakeEnvironment:
     targets = ["catalog", "carts"]
 
     def __init__(self, *, controller=None, hpa_params=None, fixed_params=None):
-        self.platform = {"controller": controller, "controlRequests": {"cpu": "200m", "memory": "256Mi"}}
+        self.control_plane = {"controller": controller, "controlRequests": {"cpu": "200m", "memory": "256Mi"}}
         self._params = {
             "fixed": fixed_params or {"reservationReplicas": 1, "replicas": {"catalog": 1, "carts": 1}},
             "hpa": hpa_params or {

@@ -32,13 +32,11 @@ def restore_data(env: Environment) -> dict:
     env.state("restoring", mode=None, error=None, catalogFingerprint=existing_catalog)
     try:
         stop_controllers(env)
-        for name in env.business_services:
-            env.cluster.scale("deployment", name, 0, namespace=env.namespace)
-        for name in env.business_services:
-            env.cluster.wait_workload("deployment", name, namespace=env.namespace, replicas=0)
-        for volume in env.restore_volumes:
-            env.cluster.scale(volume["kind"], volume["workload"], 0, namespace=env.namespace)
-            env.cluster.wait_workload(volume["kind"], volume["workload"], namespace=env.namespace, replicas=0)
+        workloads = env.workloads
+        for workload in workloads:
+            env.cluster.scale(workload["kind"], workload["name"], 0, namespace=env.namespace)
+        for workload in workloads:
+            env.cluster.wait_workload(workload["kind"], workload["name"], namespace=env.namespace, replicas=0)
         for job in env.cluster.get("jobs", namespace=env.namespace)["items"]:
             name = job["metadata"]["name"]
             if job["metadata"].get("labels", {}).get("course.retail/managed-by") == "environment" and name.startswith("reset-"):
@@ -76,12 +74,16 @@ def restore_data(env: Environment) -> dict:
                              "job/" + name, "--timeout=110s"], timeout=130)
             env.cluster.delete("job", name, namespace=env.namespace)
         for volume in env.restore_volumes:
-            env.cluster.scale(volume["kind"], volume["workload"], 1, namespace=env.namespace)
-            env.cluster.wait_workload(volume["kind"], volume["workload"], namespace=env.namespace, replicas=1)
+            env.cluster.scale(volume["kind"], volume["workload"],
+                              int(env.baseline_replicas[volume["workload"]]), namespace=env.namespace)
+            env.cluster.wait_workload(volume["kind"], volume["workload"], namespace=env.namespace,
+                                      replicas=int(env.baseline_replicas[volume["workload"]]))
         probes.ensure_dynamodb_table(env)
         fixed = env.params("fixed")
         for name in env.business_services:
-            env.cluster.scale("deployment", name, int(fixed["replicas"].get(name, 1)), namespace=env.namespace)
+            replicas = (int(fixed["replicas"][name]) if name in env.targets
+                        else int(env.baseline_replicas[name]))
+            env.cluster.scale("deployment", name, replicas, namespace=env.namespace)
         for name in env.business_services:
             env.cluster.wait_workload("deployment", name, namespace=env.namespace)
         env.cluster.scale("deployment", env.reservation, int(fixed["reservationReplicas"]), namespace=env.control_ns)

@@ -49,12 +49,13 @@ def check_budget(env: Environment) -> dict:
         raise AssertionError("Quota probe was admitted unexpectedly")
     require(env.cluster.get_optional("pod", quota_name, namespace) is None, "Rejected Pod must not exist")
     from lib.kubernetes import read_resources
-    data = read_resources(kubeconfig=env.kubeconfig_path, context=str(env.config["context"]),
+    data = read_resources(kubeconfig=env.kubeconfig_path, context=env.context,
                           namespace=namespace, deployments=env.business_services, timeout_seconds=30)
     workers = {node["name"] for node in env.cluster_config["nodes"] if node["role"] == "worker"}
     maximum = max(quantity(node["freeCpuMilli"]) for node in data["nodeResources"] if node["name"] in workers)
     request = int(maximum.to_integral_value(rounding=ROUND_CEILING)) + 1
-    quota = env.cluster.get("resourcequota", "retail-budget", namespace=namespace)["status"]
+    quota_name = str(env.catalog().quota["metadata"]["name"])
+    quota = env.cluster.get("resourcequota", quota_name, namespace=namespace)["status"]
     free = quantity(quota["hard"]["requests.cpu"]) - quantity(quota["used"].get("requests.cpu", "0"))
     require(request / 1000 < free, "No safe aggregate-budget/per-node fragmentation probe available")
     name = "pending-probe-" + uuid4().hex[:8]
@@ -337,7 +338,7 @@ def _nodes_ready(env: Environment) -> bool:
 def _correct_budget(env: Environment) -> str:
     """Docker Desktop 重启可能改变 VM Capacity；按 kind skill 的 correct 命令重校预算。"""
     script = COURSE_ROOT / "skills/kind-cluster/scripts/kind_cluster.py"
-    config = COURSE_ROOT / "skills/kind-cluster/assets/cluster.json"
+    config = env.cluster_config_path
     require(script.is_file() and config.is_file(), "kind-cluster skill assets missing")
     output = env.run_logged([sys.executable, "-B", str(script), "correct", "--config", str(config)],
                             timeout=300)

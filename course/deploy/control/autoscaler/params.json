@@ -1,5 +1,3 @@
 {
-  "parameterStatus": "awaiting T03 controller manifest and integration",
-  "reservationReplicas": 0,
-  "note": "controller manifest pointer remains environment.json platform.controller until T03 delivers it"
+  "reservationReplicas": 0
 }

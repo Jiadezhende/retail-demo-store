@@ -85,7 +85,6 @@
     "memoryOver": "4Gi",
     "withinCpu": "100m",
     "withinMemory": "64Mi",
-    "expectOverBudgetPending": true,
     "targetNode": "retail-kind-worker"
   },
   "timeouts": {

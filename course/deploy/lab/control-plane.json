@@ -1,0 +1,15 @@
+{
+  "controlNamespace": "retail-control",
+  "controlQuotaName": "control-budget",
+  "reservationDeployment": "capacity-reservation",
+  "controllerDeployment": "capacity-controller",
+  "stateConfigMap": "environment-state",
+  "leaseName": "environment-operation",
+  "leaseSeconds": 60,
+  "renewSeconds": 15,
+  "controlRequests": {
+    "cpu": "200m",
+    "memory": "256Mi"
+  },
+  "controller": null
+}

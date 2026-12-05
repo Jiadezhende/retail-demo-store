@@ -4,10 +4,18 @@ namespace: retail-dev
 resources:
   - ../../base
   - namespace.yaml
+  - quota.yaml
   - storage.yaml
+images:
+  - name: redis
+    newName: m.daocloud.io/docker.io/library/redis
+    newTag: "6.0-alpine"
+  - name: public.ecr.aws/docker/library/postgres
+    newName: m.daocloud.io/docker.io/library/postgres
+    newTag: "16.1"
 patches:
   - path: remove-unused.yaml
-  - path: configuration.yaml
+  - path: app-config.yaml
   - path: backends.yaml
   - target:
       kind: Deployment|StatefulSet

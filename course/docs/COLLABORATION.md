@@ -28,7 +28,7 @@
 | `course/src/lib/kubernetes/` | A：共用集群访问 | 不包含容量决策与模式切换流程 |
 | `course/src/lib/config/` | A：配置、契约校验与哈希 | 不含业务规则与实验参数 |
 | `course/src/lib/{metrics,storage}/` | B：指标访问与数据读写 | 不反向依赖控制器或脚本 |
-| `course/deploy/`（商城部署、锁文件、Kustomize 覆盖与模式参数） | A | T03 只改伸缩相关字段 |
+| `course/deploy/`（部署指针、商城 Kustomize 覆盖、锁文件、实验台组件与模式参数） | A | T03 只改伸缩相关字段 |
 
 代码空间只有四个包：`lib/`、`cli/`、`autoscaler/`、`experiments/`。旧的 `scripts/` 与旧代码空间说明已删除；控制器包由 `capacity_scheduler/` 迁往 `autoscaler/`，旧包不再保留。
 
@@ -74,8 +74,11 @@
 | 分支、提交、排期、数据归位与文档同步流程 | 本文件 |
 | 开发记录、实验记录的命名、模板与入库规则 | [log/README.md](log/README.md)、[experiments/README.md](experiments/README.md) |
 | 节点规格、kind/Kubernetes 版本、集群镜像、网段、端口、预算参数 | [cluster.json](../skills/kind-cluster/assets/cluster.json) |
-| 商城上游版本、官方/自建镜像来源与版本、Kustomize 覆盖 | T01 部署交付入口所指向的锁文件与配置 |
+| 商城上游版本、官方/自建镜像来源与版本、Kustomize 覆盖、命名空间/配额/基础副本 | `course/deploy/retail/` 的锁文件与 `overlays/local/` |
+| 伸缩目标（实验策略） | `course/deploy/control/targets.json` |
 | 模式控制参数（固定副本、HPA、autoscaler 预留） | `course/deploy/control/<mode>/params.json` |
+| 控制命名空间、控制预算、Lease、Metrics Server 参数 | `course/deploy/lab/control-plane.json`、`metrics.json` |
+| 部署指针与本机证据路径 | `course/deploy/index.json`、`local.json` |
 | 预算公式与预期 Allocatable | `skills/kind-cluster/references/budget-correction.md` |
 | skill 的命名、目录结构与归属 | 本文件「目录所有权」 |
 | 各 skill 的操作步骤、配置字段与排错 | 对应 skill 的 `SKILL.md` 及其 `references/` |

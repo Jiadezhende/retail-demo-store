@@ -19,9 +19,9 @@ class OperationLock:
 
     def __init__(self, env: "Environment") -> None:
         self.env = env
-        self.name = str(env.platform["leaseName"])
-        self.lease_seconds = int(env.platform["leaseSeconds"])
-        self.renew_seconds = int(env.platform["renewSeconds"])
+        self.name = str(env.control_plane["leaseName"])
+        self.lease_seconds = int(env.control_plane["leaseSeconds"])
+        self.renew_seconds = int(env.control_plane["renewSeconds"])
         self.holder = str(uuid4())
         self._last_success = 0.0
         self._error: str | None = None
@@ -133,7 +133,7 @@ class OperationLock:
 
 
 def _state_object(env: "Environment", value: dict) -> dict:
-    name = str(env.platform["stateConfigMap"])
+    name = str(env.control_plane["stateConfigMap"])
     return {
         "apiVersion": "v1",
         "kind": "ConfigMap",
@@ -145,7 +145,7 @@ def _state_object(env: "Environment", value: dict) -> dict:
 def read_state(env: "Environment") -> dict:
     if not env.cluster.get_optional("namespace", env.control_ns):
         return {}
-    existing = env.cluster.get_optional("configmap", str(env.platform["stateConfigMap"]), env.control_ns)
+    existing = env.cluster.get_optional("configmap", str(env.control_plane["stateConfigMap"]), env.control_ns)
     if not existing:
         return {}
     raw = (existing.get("data") or {}).get("state", "{}")
