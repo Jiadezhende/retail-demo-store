@@ -1,6 +1,6 @@
 """experiments：批量评测编排与归档（评测层 D）。
 
-边界（README_NEW 第 1、5 节）：
+边界（README 第 1、5 节）：
 
 - 只通过 subprocess 调 ``python -m cli ...``；读 CLI 的 JSON，不解析日志。
 - 不 import ``cli.*`` 或 ``autoscaler``，不直连集群，不改副本。

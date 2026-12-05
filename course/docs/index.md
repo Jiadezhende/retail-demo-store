@@ -10,15 +10,12 @@
 | --- | --- | --- |
 | [TEAM.md](TEAM.md) | 主线：共同前提、T01—T06 任务清单、四人职责、两周交付节点、接口约定、实验场景、平台当前状态 | 领任务、看分工与排期、确认口径与状态 |
 | [COLLABORATION.md](COLLABORATION.md) | 协作规范：目录归属、分支与提交、实验排期、数据归位、单一真源与文档同步 | 提代码、报数据、排实验 |
-| [代码空间结构](../src/README_NEW.md) | 四个包的结构、边界、记录模型与命令面 | 开发与接入代码 |
-| [迁移前实现](../src/README.md) | 现有控制器、脚本与共用库的接口与 TODO | 读现有代码时 |
-| [商城部署](../deploy/retail/README.md) | 官方来源、Kustomize 覆盖、镜像锁、部署验证与单服务源码构建 | 部署或复现商城 |
+| [代码空间](../src/README.md) | 四个包的结构、边界、记录模型与命令面 | 开发与接入代码 |
+| [商城部署](../deploy/retail/README.md) | 官方来源、Kustomize 覆盖、镜像锁、部署与模式切换验证 | 部署或复现商城 |
 | [tasks/](tasks/) | 六份任务需求 T01—T06：交付物、验收标准与协作边界 | 看某个任务要做到什么程度 |
 | [log/README.md](log/README.md) | 开发记录的命名、模板与写入规则 | 记录一次开发 |
 | [experiments/README.md](experiments/README.md) | 实验记录的目录、meta 模板与入库规则 | 归档一组实验 |
 | [skills/](../skills/) | 操作 skill 目录：一项一个 SKILL.md；命名、归属与新增约定见协作规范 | 需要某类操作步骤时 |
-
-> 迁移期：`src/` 的结构与命令面以[代码空间结构](../src/README_NEW.md)为准；[迁移前实现](../src/README.md)只描述迁移前的现状与 TODO。
 
 ## 目录结构
 
@@ -31,7 +28,7 @@ course/
 │  ├─ tasks/           任务需求 T01—T06
 │  ├─ log/             开发记录（README.md 为规则与模板）
 │  └─ experiments/     实验记录（README.md 为规则与模板）
-├─ src/                本期实验平台代码空间（结构见 src/README_NEW.md）
+├─ src/                本期实验平台代码空间（见 src/README.md）
 ├─ deploy/retail/      商城部署配置、锁文件与运行入口（见 README.md）
 ├─ skills/             操作 skill 目录（一项一个 SKILL.md，不设清单页）
 ├─ .evidence/          运行产物，不入库

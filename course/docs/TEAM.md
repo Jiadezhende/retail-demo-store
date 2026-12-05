@@ -73,7 +73,7 @@ T06 分工：A 负责平台与部署部分，B 负责观测与压测部分，C �
 | C（T03） | `autoscaler` 控制器经 `cli deploy autoscaler` 安装，决策记录由 `cli events` 呈现 | T04 正式运行只观察控制器触发；T05 关联决策与窗口，不直连控制器、不手工改副本 |
 | D（T05） | S0 第一版容量表、请求组合及测量条件 | T03 接入实测参数；开发样例与正式标定值分开标注，正式运行前冻结 |
 
-命令参数、产出与退出码以[代码空间结构](../src/README_NEW.md) 第 3 节为准，本表只登记集成面；`scale` 仅在 fixed 模式、无 HPA 与控制器时可用，且不与 `deploy`、控制器并发。迁移完成前旧入口 `python -B course/src/scripts/environment/retail.py <command>` 与 `scripts/` 目录仍可用。
+命令参数、产出与退出码以[代码空间结构](../src/README.md) 第 3 节为准，本表只登记集成面；`scale` 仅在 fixed 模式、无 HPA 与控制器时可用，且不与 `deploy`、控制器并发。
 
 共用数据至少带实验编号、UTC 时间戳和服务名；实例事件另带 Pod UID。T02 维护字段字典及单位，T03/T04 维护各自生产的数据。正式实验在共享集群串行排期，开发与手动生命周期验证不得干扰正在运行的对照组。
 
@@ -119,8 +119,8 @@ T01 商城集成入口见 [T01 的部署交付说明](tasks/T01_实验平台需�
 
 ## 平台当前状态
 
-- 已通过：三节点启动、预算校正、跨节点 DNS/Service 与调度探针；商城固定副本部署、三个 PVC 绑定、UI 购物与数据库订单核验、Catalog 源码构建与替换验证后恢复官方镜像；入口见 T01。
-- 待完成或验证：后端重启持久性、跨副本共享状态、多实例接流、有效扩容与 S0、Metrics Server、B1/B2 与统一切换/数据恢复、Docker Desktop/宿主重启恢复、16GB 宿主机复现。
-- 商城第二阶段已获用户确认并完成基础部署联调，完整阶段验收仍待上述检查。2026-12-05 按用户要求停止商城：8 个工作负载副本置 0，namespace、Service、PVC/PV、`retail-control` 与三节点集群保留；停止过程与前后状态见 `course/.evidence/retail/` 下 `*-stop` 目录，恢复入口仍为部署交付入口的 `deploy`。
+- 已通过：三节点启动与预算校正、跨节点 DNS/Service 与调度探针；商城 fixed 部署、三个 PVC、真实 UI 购物与 PostgreSQL 订单、Catalog 源码构建与恢复官方镜像；共享状态与多实例接流、两条 CPU HPA 实际扩容/缩容、后端重启持久性、节点容器重启、幂等数据恢复、Metrics Server；2026-12-05 完整 `status --check` 8/8 一次通过（`course/.evidence/retail/20261205T064235095833Z-status-check`），Docker Desktop + WSL 重启恢复通过并按 kind skill 重校预算（`20261205T070133388890Z-status-check`）。
+- 待完成或验证：T03 真实控制器与 B2 联调、T05 的 S0 标定与参数冻结、16GB 宿主机复现、Windows 整机重启（当前只验证 Docker Desktop + WSL 重启）；T04 生命周期配置修正另记。
+- 商城当前按用户 2026-12-05 要求停止：8 个工作负载副本为 0，业务数据已清空，namespace、Service、PVC/PV、`retail-control` 与三节点集群保留；停止证据 `course/.evidence/retail/20261205T071525654580Z-stop`。恢复入口为 `python -B -m cli deploy fixed`（在 `course/src` 下运行）。
 
-本节维护平台状态摘要；集群与商城的详细实测证据分别沿 kind 集群 skill 和 T01 部署入口查询，保存在 `course/.evidence/`，该目录不入库。基线部署通过不代表完整平台验收或正式对照实验完成。
+本节维护平台状态摘要；集群与商城的详细实测证据分别沿 kind 集群 skill 和 T01 部署入口查询，保存在 `course/.evidence/`，该目录不入库。基线部署与一次验收通过不代表正式对照实验完成。

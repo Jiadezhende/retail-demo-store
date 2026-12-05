@@ -25,15 +25,12 @@
 | `course/src/cli/load/`（四阶段压测、压测端记录） | B | 负载档位由 T05 标定给出，脚本不写死；压测位置三组一致 |
 | `course/src/autoscaler/`（core / ports / controller / adapters / api） | C：集群内控制器 | 经 `cli deploy autoscaler` 部署，只改目标副本数；`core`、`ports` 零依赖 |
 | `course/src/experiments/`（batch / manifest / continuity / analysis） | D：编排与统一执行 | 只经 subprocess 调 CLI，不 import `cli` / `autoscaler`，不直连集群或改副本 |
-| `course/src/scripts/environment/`（迁移期） | A：现有部署、恢复与模式切换 | 迁移期，迁移完成后删除；新改动只落在 `cli/deploy/` |
-| `course/src/scripts/{workload,collection,experiments,analysis}/`（迁移期） | B：现有工具（编排与绘图迁往 D） | 迁移期，迁移完成后删除；负载与采集的新改动落在 `cli/`，编排与绘图落在 `experiments/` |
-| `course/src/scripts/continuity/`（迁移期） | D：连续性验证 | 迁移期，迁移完成后删除；正式运行时只观察，不手动伸缩 |
 | `course/src/lib/kubernetes/` | A：共用集群访问 | 不包含容量决策与模式切换流程 |
 | `course/src/lib/config/` | A：配置、契约校验与哈希 | 不含业务规则与实验参数 |
 | `course/src/lib/{metrics,storage}/` | B：指标访问与数据读写 | 不反向依赖控制器或脚本 |
 | `course/deploy/`（商城部署、锁文件、Kustomize 覆盖与模式参数） | A | T03 只改伸缩相关字段 |
 
-迁移期新旧结构并存：新改动只落在新目录，`scripts/` 只做必要的迁移修补；控制器骨架已由 `capacity_scheduler/` 迁往 `autoscaler/`，旧包不再保留。迁移完成后按[代码空间结构](../src/README_NEW.md) 的迁移对照（附录 B）删除旧目录与旧 README，旧入口 `python -B course/src/scripts/environment/retail.py` 在此之前仍可用。
+代码空间只有四个包：`lib/`、`cli/`、`autoscaler/`、`experiments/`。旧的 `scripts/` 与旧代码空间说明已删除；控制器包由 `capacity_scheduler/` 迁往 `autoscaler/`，旧包不再保留。
 
 新增 skill：目录用 `course/skills/<kebab-name>/`，入口为 `SKILL.md`（frontmatter 含 `name`、`description`，文末附参考索引），细节放 `references/`，配置放 `assets/`，脚本放 `scripts/`。归属由交付它的任务主责确认；课程索引只登记 `skills/` 目录，不逐个登记 SKILL。
 
@@ -78,12 +75,13 @@
 | 开发记录、实验记录的命名、模板与入库规则 | [log/README.md](log/README.md)、[experiments/README.md](experiments/README.md) |
 | 节点规格、kind/Kubernetes 版本、集群镜像、网段、端口、预算参数 | [cluster.json](../skills/kind-cluster/assets/cluster.json) |
 | 商城上游版本、官方/自建镜像来源与版本、Kustomize 覆盖 | T01 部署交付入口所指向的锁文件与配置 |
+| 模式控制参数（固定副本、HPA、autoscaler 预留） | `course/deploy/control/<mode>/params.json` |
 | 预算公式与预期 Allocatable | `skills/kind-cluster/references/budget-correction.md` |
 | skill 的命名、目录结构与归属 | 本文件「目录所有权」 |
 | 各 skill 的操作步骤、配置字段与排错 | 对应 skill 的 `SKILL.md` 及其 `references/` |
 | 指标字段字典与采集口径 | T02 交付物 |
-| CLI 命令面与记录模型（命令、参数、产出、三类记录） | [代码空间结构](../src/README_NEW.md) |
-| 代码包结构、接口与初始化状态 | [代码空间结构](../src/README_NEW.md)；签名与 TODO 以源码为准 |
+| CLI 命令面与记录模型（命令、参数、产出、三类记录） | [代码空间](../src/README.md) |
+| 代码包结构、接口与初始化状态 | [代码空间](../src/README.md)；签名与 TODO 以源码为准 |
 | 决策规则与参数 | T03 交付物 |
 | 实验评价口径与结论 | T05 交付物 |
 

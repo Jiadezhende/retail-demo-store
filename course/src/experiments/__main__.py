@@ -1,7 +1,7 @@
 """``python -m experiments`` 入口；骨架阶段只返回结构化 not_implemented。
 
 评测层只通过 subprocess 调 ``python -m cli ...``：不直连集群、不改副本、
-不 import cli/autoscaler（README_NEW 第 1、5 节）。
+不 import cli/autoscaler（README 第 1、5 节）。
 
 TODO(D): ``run`` 接入 batch.load_matrix / run_matrix 与 manifest 归档。
 """
