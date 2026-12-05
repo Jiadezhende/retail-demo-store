@@ -1,6 +1,6 @@
 # 2026-12-05 A｜部署配置分层改造：K8s 事实回到 Kustomize
 
-- PR：未创建 · 分支：工作区 · 提交：未提交
+- PR：未创建 · 分支 `docs/course-materials` · 提交 `9d1878a`
 - 涉及路径：`course/deploy/`、`course/src/cli/deploy/`、`course/src/README.md`、`course/docs/{index,COLLABORATION}.md`、`course/docs/tasks/T01_实验平台需求.md`
 - 结论：商城对象改由 `retail/overlays/local` 的 Kustomize 渲染结果唯一表达；`environment.json`、`retail/images.json`、`retail/volumes.json`、`lab/params.json` 删除，`index/local`、`lab/control-plane.json`、`lab/metrics.json`、`control/targets.json` 接位。离线测试 34 项通过；`kubectl kustomize` 渲染与保留集群上的 `cli status` 通过。
 
