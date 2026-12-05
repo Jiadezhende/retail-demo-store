@@ -1,6 +1,6 @@
 # 组员协作规范
 
-更新日期：2026-12-04 · 适用：四人小组在 `retail-demo-store` 上的课程项目实施期
+更新日期：2026-12-05 · 适用：四人小组在 `retail-demo-store` 上的课程项目实施期
 分工与任务口径见 [TEAM.md](TEAM.md)；环境搭建见 [skills/kind-cluster/SKILL.md](../skills/kind-cluster/SKILL.md)。
 
 ## 1. 目录所有权
@@ -19,13 +19,21 @@
 | `course/docs/experiments/` | D 主笔；meta 条件由 A/B/C 提供 | 在自己负责的目录内写入，不改已归档目录 |
 | `course/docs/TEAM.md` | A 维护、D 复核 | 涉及分工变更须两人确认 |
 | `course/docs/COLLABORATION.md` | D | 全员可提修改建议 |
-| `course/src/capacity_scheduler/` | C：容量控制程序 | 通过公开入口接入，不导入内部实现 |
-| `course/src/scripts/environment/` | A：部署、恢复与模式切换 | B2 启停调用控制器公开入口 |
-| `course/src/scripts/{workload,collection,experiments,analysis}/` | B 开发工具；D 统一执行 | 评价口径仍由 T05 维护 |
-| `course/src/scripts/continuity/` | D：连续性验证 | 正式 B2 中不得手动伸缩 |
+| `course/src/cli/deploy/`（部署、模式、恢复、自检、`scale`） | A | 只经命令行调用，不改内部实现；`scale` 与控制器、`deploy` 不并发 |
+| `course/src/cli/query/`（服务级与 Pod 级只读视图、事件流） | B | 只读，不改集群；T04/T05 与评测层经此取数，不直接调集群 API |
+| `course/src/cli/observe/`（采样、事件归一、导出） | B | 记录字段按 T02 字段字典；前台运行写记录，不设常驻服务 |
+| `course/src/cli/load/`（四阶段压测、压测端记录） | B | 负载档位由 T05 标定给出，脚本不写死；压测位置三组一致 |
+| `course/src/autoscaler/`（core / ports / controller / adapters / api） | C：集群内控制器 | 经 `cli deploy autoscaler` 部署，只改目标副本数；`core`、`ports` 零依赖 |
+| `course/src/experiments/`（batch / manifest / continuity / analysis） | D：编排与统一执行 | 只经 subprocess 调 CLI，不 import `cli` / `autoscaler`，不直连集群或改副本 |
+| `course/src/scripts/environment/`（迁移期） | A：现有部署、恢复与模式切换 | 迁移期，迁移完成后删除；新改动只落在 `cli/deploy/` |
+| `course/src/scripts/{workload,collection,experiments,analysis}/`（迁移期） | B：现有工具（编排与绘图迁往 D） | 迁移期，迁移完成后删除；负载与采集的新改动落在 `cli/`，编排与绘图落在 `experiments/` |
+| `course/src/scripts/continuity/`（迁移期） | D：连续性验证 | 迁移期，迁移完成后删除；正式运行时只观察，不手动伸缩 |
 | `course/src/lib/kubernetes/` | A：共用集群访问 | 不包含容量决策与模式切换流程 |
+| `course/src/lib/config/` | A：配置、契约校验与哈希 | 不含业务规则与实验参数 |
 | `course/src/lib/{metrics,storage}/` | B：指标访问与数据读写 | 不反向依赖控制器或脚本 |
-| 商城部署配置（Kustomize 覆盖） | A | T03 只改伸缩相关字段 |
+| `course/deploy/`（商城部署、锁文件、Kustomize 覆盖与模式参数） | A | T03 只改伸缩相关字段 |
+
+迁移期新旧结构并存：新改动只落在新目录，`scripts/` 只做必要的迁移修补；控制器骨架已由 `capacity_scheduler/` 迁往 `autoscaler/`，旧包不再保留。迁移完成后按[代码空间结构](../src/README_NEW.md) 的迁移对照（附录 B）删除旧目录与旧 README，旧入口 `python -B course/src/scripts/environment/retail.py` 在此之前仍可用。
 
 新增 skill：目录用 `course/skills/<kebab-name>/`，入口为 `SKILL.md`（frontmatter 含 `name`、`description`，文末附参考索引），细节放 `references/`，配置放 `assets/`，脚本放 `scripts/`。归属由交付它的任务主责确认；课程索引只登记 `skills/` 目录，不逐个登记 SKILL。
 
@@ -68,19 +76,20 @@
 | 单个任务的交付物、验收标准与协作边界 | [tasks/](tasks/) 中对应文档 |
 | 分支、提交、排期、数据归位与文档同步流程 | 本文件 |
 | 开发记录、实验记录的命名、模板与入库规则 | [log/README.md](log/README.md)、[experiments/README.md](experiments/README.md) |
-| 节点规格、kind/Kubernetes 版本、镜像、网段、端口、预算参数 | [cluster.json](../skills/kind-cluster/assets/cluster.json) |
-| 商城部署版本与 Kustomize 覆盖 | T01 交付物 |
+| 节点规格、kind/Kubernetes 版本、集群镜像、网段、端口、预算参数 | [cluster.json](../skills/kind-cluster/assets/cluster.json) |
+| 商城上游版本、官方/自建镜像来源与版本、Kustomize 覆盖 | T01 部署交付入口所指向的锁文件与配置 |
 | 预算公式与预期 Allocatable | `skills/kind-cluster/references/budget-correction.md` |
 | skill 的命名、目录结构与归属 | 本文件「目录所有权」 |
 | 各 skill 的操作步骤、配置字段与排错 | 对应 skill 的 `SKILL.md` 及其 `references/` |
 | 指标字段字典与采集口径 | T02 交付物 |
-| 代码包结构、接口与初始化状态 | [代码空间](../src/README.md)；签名与 TODO 以源码为准 |
+| CLI 命令面与记录模型（命令、参数、产出、三类记录） | [代码空间结构](../src/README_NEW.md) |
+| 代码包结构、接口与初始化状态 | [代码空间结构](../src/README_NEW.md)；签名与 TODO 以源码为准 |
 | 决策规则与参数 | T03 交付物 |
 | 实验评价口径与结论 | T05 交付物 |
 
 数值类事实（版本、配额、预算、超时、镜像摘要）以配置或运行证据为准；其他文档只引用文件与字段，或标明来源与推导，不另立一份“当前值”。
 
-- 需求或约束变化：先判断是否触及 TEAM 的共同前提或实验场景；触及则先改 `TEAM.md` 并补决策记录，再落到 `tasks/T0x`；只影响单个任务交付细节的，直接改对应 `T0x`。
+- 需求或约束变化：先判断是否触及 TEAM 的共同前提或实验场景；触及则先改 `TEAM.md` 中的对应条目，再落到 `tasks/T0x`；只影响单个任务交付细节的，直接改对应 `T0x`。
 - 平台状态（通过/未验证）只在 `TEAM.md` 的"平台当前状态"用三行维护，不逐条抄实验日志。
 - 命令与路径变更（目录移动、配置字段改名）由改动者负责同步该 skill 的 `SKILL.md` 与相关需求文档，否则视为未完成。
 - skill 内部引用保持单向：`SKILL.md` → 其 `references/`，`references/` 只回指该 `SKILL.md`；skill 之间不互链。
