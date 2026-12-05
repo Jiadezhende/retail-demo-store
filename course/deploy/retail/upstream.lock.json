@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/aws-containers/retail-store-sample-app",
+  "tag": "v1.6.3",
+  "commit": "d7a380b843e0759e58754f74188ea18252a51415",
+  "manifestUrl": "https://github.com/aws-containers/retail-store-sample-app/releases/download/v1.6.3/kubernetes.yaml",
+  "manifestSha256": "4766a0f69a6a8f2d16b13053f41d9be061a198a5146a3b194e1b17060c4c9815",
+  "sourceUrl": "https://codeload.github.com/aws-containers/retail-store-sample-app/zip/d7a380b843e0759e58754f74188ea18252a51415",
+  "sourceArchiveSha256": "c3bec34795b30fcebfe8ddc920ab5892d70a508b046d9efc60abb6cbc53fa7ab"
+}

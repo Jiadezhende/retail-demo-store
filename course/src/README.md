@@ -1,0 +1,320 @@
+# 实验 CLI 代码结构
+
+> 本文是代码空间的设计总纲：四个包各自负责什么、边界在哪、彼此怎么依赖。
+> 主线见 [TEAM.md](../docs/TEAM.md)，归属见[协作规范](../docs/COLLABORATION.md)。
+
+## 1. 总纲
+
+CLI 只提供可组合的命令，不判断实验该怎么跑；批量评测是 CLI 的上层消费者。
+
+| 层 | 负责 | 不负责 |
+| --- | --- | --- |
+| CLI（A/B/C） | 部署、切换、伸缩、观测、查询、压测；每条命令可单独执行、可重放、输出机器可读结果 | 实验编号、矩阵、重跑策略 |
+| 评测（D） | 跑几组、什么顺序、失败怎么办、如何归档 | 直接操作集群、改副本、import CLI 代码 |
+| 集群内常驻 | 容量控制器 `autoscaler`（仅 `deploy autoscaler` 时存在） | 采集、压测、编排、节点扩缩容 |
+
+两个入口：`python -m cli` 是 CLI，`python -m experiments` 是评测。评测只调用 CLI，CLI 不认识评测。
+
+### 四个包
+
+| 包 | 角色 | 入口 | 依赖方向 | 状态 |
+| --- | --- | --- | --- | --- |
+| `lib/` | 共用技术能力，宿主与集群通用 | 被导入 | 只用标准库 | `kubernetes`/`config`/`storage` 已实现；`incluster` 与 `metrics` 记录契约待 B/C |
+| `cli/` | 命令行入口：部署、伸缩、观测、查询、压测 | `python -m cli` | `lib` | `deploy` 系列已实现；`query`/`observe`/`load` 骨架 |
+| `autoscaler/` | `deploy autoscaler` 的集群内控制器 | `main.py` | `core`/`ports`，`adapters` 接 `lib` | 骨架 |
+| `experiments/` | 批量评测编排与归档 | `python -m experiments` | `lib` + subprocess 调 `cli` | 骨架 |
+
+```text
+course/src/
+├─ lib/                 共用能力：kubernetes、metrics、storage、config
+├─ cli/                 命令行入口：deploy、query、observe、load
+├─ autoscaler/          集群内控制器：core、ports、controller、adapters、api
+└─ experiments/         批量评测：batch、manifest、continuity、analysis
+```
+
+### 依赖方向
+
+```text
+experiments/（D，批量评测）
+   └─ batch：读矩阵 → 逐条 subprocess 调 `python -m cli ...` → 汇总 manifest
+        │
+        ▼
+python -m cli（A/B/C，四组子命令）
+├─ deploy/       部署 · 模式 · 恢复 · 自检 · 单服务副本  ──▶ kubectl / docker / kind
+├─ query/        服务级与 Pod 级只读视图 · 事件流        ──▶ lib.kubernetes / lib.metrics
+├─ observe/      采样 · 事件归一 · 导出                  ──▶ lib.metrics / lib.kubernetes
+└─ load/         四阶段压测 · 压测端记录                 ──▶ HTTP ──▶ Service
+
+共用能力 lib/：kubernetes（集群）、metrics（指标）、storage（记录）、config（配置/哈希）
+集群内常驻：autoscaler（仅 `deploy autoscaler`），经 lib 的 in-cluster 传输访问 API
+```
+
+硬约束：
+
+1. `lib` 只用标准库，不 import 任何业务包；换传输或换存储只改这一层。
+2. 集群访问只走 `lib.kubernetes`，指标只走 `lib.metrics`，落盘只走 `lib.storage`，配置与哈希只走 `lib.config`。
+3. `cli.deploy` / `cli.query` / `cli.observe` / `cli.load` 可以依赖 `lib` 与彼此的公开函数；`deploy` 不被 `observe`、`load` 依赖。
+4. `autoscaler` 的 `core`、`ports` 零依赖；`controller` 只依赖 `ports`/`core`；`adapters` 是 `lib` 进入控制器的唯一入口；`api` 只读控制器快照。
+5. `experiments` 只通过 subprocess 调 `python -m cli ...`，可依赖 `lib` 处理记录与清单，**不得 import `cli.*` 或 `autoscaler`，也不得直接访问集群或改副本**。
+6. 模式是代码接口，参数是数据：CLI 不把参数写进清单，也不把清单写进代码。
+7. 集群调度观测只经 CLI：状态、服务级与 Pod 级查询、事件流、窗口指标都由 `cli` 提供，外部工具不直接调 kubectl 或集群 API 取数。
+8. 测试跟着被测模块走：`test_<模块>.py` 放在被测代码所在包内（如 `cli/deploy/test_manifest.py` 与 `cli/deploy/` 同目录），不设独立 `tests/` 目录；批量入口统一用 `unittest discover`，不维护模块清单（开发时可单独运行某个模块）。测试只做离线断言，不访问集群、不写证据目录。
+
+## 2. libs
+
+`lib/` 是宿主与集群共用的技术层：把"怎么访问集群、怎么取指标、怎么落盘、怎么读配置"收在一处，上层只表达意图。
+
+```text
+lib/
+├─ kubernetes/     唯一集群访问入口
+│  ├─ client.py    宿主传输：Cluster（读取/apply/exec/scale/等待）、资源读取与 scale
+│  ├─ incluster.py 集群传输：ServiceAccount 直连 API（待 C 接入控制器）
+│  └─ __init__.py  公开 Cluster 与资源账目函数
+├─ metrics/        指标取数：metrics-server 与 app /metrics（B 维护）
+├─ storage/        记录读写：原子 JSON 写入与严格读取
+└─ config/         配置与契约加载、校验、sha256 / paramsSha256 / manifestSha256
+```
+
+- **双传输一个接口**：`cli` 走宿主传输（kubectl），`autoscaler` 走集群内传输（ServiceAccount），上层代码不感知差别；集群内传输是控制器的默认形态，宿主传输只用于 CLI 与开发调试。
+- **唯一入口**：任何包都不直接拼 kubectl 命令或 HTTP 请求访问集群与指标，只有这一层可以。
+- **不掺业务**：不含容量规则、实验编排、输出格式与判断，只做访问与序列化。
+
+## 3. cli
+
+`cli/` 是命令行入口：deploy、query、observe、load 各自是可单独执行、可重放、输出机器可读结果的命令，供人和 `experiments` 调用。
+
+```text
+cli/
+├─ __main__.py         命令分发
+├─ output.py           单 JSON、退出码、证据路径
+├─ deploy/             部署、停止、恢复、状态、单服务副本
+│  ├─ deploy.py        安装或切换模式（deploy fixed/hpa/autoscaler）
+│  ├─ manifest.py      清单渲染与对象目录（Kustomize → 派生集合/卷/镜像）
+│  ├─ images.py        镜像准备（deploy 内部步骤）
+│  ├─ stop.py          业务副本缩到 0，保留数据（stop）
+│  ├─ status.py        当前状态；--check 跑环境检查（status）
+│  ├─ selfcheck.py     环境检查实现（status --check 调用）
+│  ├─ restore.py       数据与环境恢复（restore）
+│  ├─ scale.py         单服务副本调整（scale，仅 fixed 模式）
+│  ├─ probes.py        真实 Service / 订单 / DynamoDB / 数据计数探针
+│  ├─ selfcheck_load.js HPA 诊断负载（固定 Checkout Pod 内有界 Node 进程）
+│  ├─ guard.py         操作锁与状态记录（deploy/stop/restore/scale 共用）
+│  └─ modes/           三种部署模式
+│     ├─ __init__.py   模式接口与分发
+│     ├─ fixed.py      固定副本
+│     ├─ hpa.py        CPU HPA
+│     └─ autoscaler.py 容量控制器
+├─ query/              只读视图，不改集群
+│  ├─ services.py      服务级快照与窗口指标（query services）
+│  ├─ pods.py          某服务的 Pod 明细与逐 Pod 计数（query pods）
+│  └─ events.py        事件流查询（events）
+├─ observe/            观测与导出
+│  ├─ sampler.py       采样循环：指标、Pod 状态、事件归一
+│  └─ export.py        归一化与导出
+└─ load/               压测
+   ├─ runner.py        阶段执行与压测端记录
+   └─ verify.py        订单与业务结果核对
+```
+
+**四者关系**：`deploy/` 负责部署及其生命周期，`query/` 只读，`observe/` 只读并写记录，`load/` 只产生负载；互不调用内部实现，只使用彼此的公开函数。
+
+**命令**：
+
+| 命令 | 作用 | 主要产出 |
+| --- | --- | --- |
+| `python -m cli deploy [fixed/hpa/autoscaler]` | 准备镜像、安装或恢复/切换模式；缺省 fixed，重复执行幂等，可加 `--smoke` | JSON + evidence |
+| `python -m cli stop` | 先停控制方，再把业务与后端副本缩到 0；保留 PVC/PV、namespace 与数据 | JSON + state |
+| `python -m cli status [--check [--checks a,b]]` | 当前模式、副本、HPA/控制器、控制用量与资源预算表；`--check` 跑破坏性平台验收（默认 8 项） | JSON + evidence + `budget.md` |
+| `python -m cli restore` | 清空已登记卷内业务数据并回到 fixed 模式 | JSON |
+| `python -m cli scale --service <名> --replicas <n>` | 仅 fixed 模式、无控制器时改单个已登记业务服务的副本数；等到就绪并输出触发消息 | JSON + evidence |
+| `python -m cli query services` | 服务级视图：模式、期望/实际/就绪副本、endpoint 数、窗口指标 | JSON |
+| `python -m cli query pods --service <名>` | 该服务的 Pod 明细：UID、节点、状态、就绪、逐 Pod 请求计数 | JSON |
+| `python -m cli events [--since <时段>] [--service <名>]` | 事件流：伸缩触发、Pod 生命周期、控制器决策、异常 | JSON |
+| `python -m cli observe [--duration]` | 前台采样；归一伸缩触发、Pod 生命周期与指标窗口 | `cluster`、`events` |
+| `python -m cli load run --plan` | 前台执行四阶段负载，按计划结束 | `load.jsonl`、`summary.json` |
+
+**三种部署模式**：
+
+| 模式 | 部署物 | 副本控制方 | 控制额度 |
+| --- | --- | --- | --- |
+| `fixed` | 无控制器 | CLI 按参数设固定副本；`scale` 可单独调整一个服务 | 预留占位保持 |
+| `hpa` | 两个 HPA | HPA | 预留占位保持 |
+| `autoscaler` | 单副本 Deployment + SA/RBAC | autoscaler 进程 | 占满，预留切 0 |
+
+- `modes/__init__.py` 定义 `check / start / stop / status`；`deploy.py` 负责加锁、停旧、起新、断言、记录。
+- 新增模式 = 新增 `modes/<name>.py` + 一个 `deploy/control/<mode>/` 参数目录，不改 `deploy.py` 流程。
+- 模式参数在 `course/deploy/control/<mode>/params.json`，是唯一真源；旧名 B0/B1/B2 只作为 CLI 输入别名（B0=fixed、B1=hpa、B2=autoscaler），状态记录统一写新名。
+- 参数由 CLI 渲染成 ConfigMap 挂载，**不烘进镜像**；改参数不重建镜像。
+- 每次部署/切换记录 `mode + version + digest + paramsSha256 + manifestSha256`，其中 `manifestSha256` 是渲染后商城清单加目标模式对象（含探针、preStop、宽限期等生命周期配置）的摘要，实验数据据此回溯。
+- `deploy` 是声明式入口：首次执行安装商城；已有环境同一模式执行幂等恢复，不同模式则先校验目标、停旧控制方、应用固定基线并启动新模式；收尾都断言只有一个副本控制方。
+- `scale` 只改一个已登记业务服务的副本数，要求当前是 fixed 模式且没有 HPA、没有控制器在跑；它不改模式、不改参数文件，也不与 `deploy` 并发。
+- `status --check` 是破坏性验收套件（会切模式、压两条 HPA 负载、重启节点并清空业务数据），不是只读探针；排错后可用 `--checks` 只重跑受影响项。`--checks restart-desktop` 是显式的宿主级检查，默认不包含。
+
+**部署资产**在源码树外：
+
+```text
+course/deploy/
+├─ index.json                  部署总入口：只放指针
+├─ local.json                  本机工具配置：证据目录
+├─ README.md                   分层原则、调参导航与校验入口
+├─ retail/                     商城对象、上游锁、镜像锁与 Kustomize 覆盖（T01）
+│  ├─ base/kubernetes.yaml     官方发布清单原件
+│  └─ overlays/local/          namespace、配额、存储、应用配置、后端、镜像覆盖与 patch
+├─ lab/                        实验台：control-plane.json、metrics.json、metrics-server.yaml
+└─ control/
+   ├─ targets.json             伸缩目标（实验策略）
+   ├─ fixed/params.json        固定副本数、预留副本
+   ├─ hpa/params.json          HPA 参数、预留副本
+   └─ autoscaler/params.json   预留副本；控制器清单由 lab/control-plane.json 的 controller 指向 T03 交付物
+```
+
+商城对象以 `retail/overlays/local` 的 Kustomize 渲染结果为准：namespace、配额、业务/后端集合、PVC claim、镜像与基础副本都由渲染结果派生；`control/targets.json` 只登记实验用的伸缩目标，不定义 K8s 对象。控制命名空间、控制预算、Lease 与 Metrics Server 参数在 `lab/`，由代码生成对象时使用。分层与调参入口见[部署配置总纲](../deploy/README.md)。
+
+**集群边界**：集群本身的创建、预算校正与清理**不在 `cli` 内**，沿 `course/skills/kind-cluster` 执行；`cli deploy` 假设集群已就绪，只做节点身份、Allocatable 与 Ready 校验，失败即停。本地 UI 用 `kubectl port-forward`，不设命令。
+
+**不在 CLI 内的操作**：单服务源码构建练习（build-catalog / verify-source）与旧 `serve` 随旧入口一并删除，不再提供命令；需要重建时按 `upstream.lock.json` 的源码与官方 Dockerfile 手工执行，已有练习记录保留在 `course/.evidence/` 与 `course/.local/`。
+
+**停的三层语义**：`deploy fixed` 只停自动伸缩；`stop` 连业务副本一起缩到 0（保留数据）；集群本身用 kind skill 的 clean，不在 CLI。
+
+**契约**：
+
+- stdout 只输出一个 JSON；日志走 stderr；退出码 `0` 成功、`1` 失败、`2` 用法错误。
+- 成功输出带 `schemaVersion`、`command`、`ok=true` 与证据路径；失败输出 `ok=false` 与 `error.code/stage/message/evidence`，不打印堆栈当结果。
+- 命令幂等：重复 `deploy` 到同一模式安全且不重置数据；需要清数据时显式调用 `restore`。
+- 不交互，不等待标准输入。
+- 长任务（`observe`、`load`）前台运行，`SIGINT`/`SIGTERM` 优雅收尾；批量评测自己持有子进程，不依赖 PID 文件。
+- 每条命令写自己的证据目录，并在 JSON 中返回路径；调用方不解析日志、不猜文件位置。
+- 输出带 `schemaVersion` 与组件版本，评测层原样记录。
+- JSON 的 `command` 字段是实际执行的命令路径（如 `deploy`、`query services`），嵌套命令不拆成对象。
+- stdout 固定 UTF-8；评测层用子进程读取时显式指定 `encoding="utf-8"`，不依赖系统默认编码。
+- 骨架阶段未实现命令以退出码 `2` 返回 `not_implemented`；实现完成后 `2` 只表示用法错误，运行失败用 `1`。
+- **不设常驻服务**：观测由前台 `observe` 完成并落盘，`query`/`events` 直接读记录与集群状态；查询不依赖任何后台进程在线。
+
+## 4. autoscaler
+
+`autoscaler` 是 `deploy autoscaler` 部署的集群内常驻控制器：单进程、单串行循环，统一处理两个服务的预算，只写目标副本数。它不替代 Kubernetes Scheduler，也不做节点扩缩容、采集与压测。
+
+```text
+autoscaler/
+├─ main.py        集群内前台启动；配置、组装、信号
+├─ core/          纯决策，不访问网络、文件、系统时钟
+├─ ports/         四个 Reader/Executor/Recorder 协议
+├─ controller/    单串行循环、历史状态、停止保护
+├─ adapters/      lib → ports
+└─ api/           只读 /healthz、/readyz、/status、/metrics（待建）
+```
+
+- **分层**：`core` 只做决策（输入时间、历史、观测，输出副本意图），`controller` 管循环与状态，`ports` 声明所需能力，`adapters` 用 `lib` 实现协议，`main.py` 只负责集群内前台 `start`。
+- **集群内优先**：默认走集群内传输（ServiceAccount 直连 API），配置从 ConfigMap 或环境变量读，不从命令行参数读；宿主 kubectl 传输只用于 CLI 与开发调试。暴露 `/healthz`、`/readyz`、`/status`、`/metrics`；收到 `SIGTERM` 先停决策、等在途写完再退出。
+- **运行形态**：正式实验作为同集群单副本（Recreate）容量控制微服务（TEAM.md A09），部署与更新期间保证只有一个实例写目标副本数；`stop`/`status` 只作为宿主调试入口，不是集群内的运维方式。
+- **可观测**：每个周期的决策以 JSONL 输出到 stdout，由 `observe` 归一为 `events` 中的伸缩触发与决策记录；控制器不自己写实验证据目录。
+- **与 CLI 的关系**：`deploy autoscaler` 安装或切换控制器清单，`stop` 先停控制器，`observe` 采集其决策与 `/metrics`；控制器的部署与启停都经 `cli`，它自己不部署、不写实验产物。
+- **边界**：不做全局最优求解、不预测、不改 Pod 资源规格；冲突规则保持确定性、可回溯。
+
+## 5. experiments
+
+`experiments` 是评测层：读实验矩阵，逐条以子进程调用 CLI 命令，收集退出码与产物并归档。它不直接操作集群，也不 import CLI 代码。
+
+```text
+experiments/
+├─ __main__.py   入口：python -m experiments
+├─ batch.py      矩阵、调用、重跑
+├─ manifest.py   实验身份与文件清单
+├─ continuity/   扩容接流与缩容退出验证
+└─ analysis/     关联、统计、绘图
+```
+
+- **只经命令行**：每条实验 = 一条 `python -m cli ...` 子进程；参数、退出码、证据路径都从 JSON 读，不解析日志。评测层不直连集群、不改副本，需要观测就用 `cli query` / `cli events`。
+- **编排归它**：跑几组、什么顺序、失败重试与跳过、产物归档都在这一层；`cli` 不知道实验、矩阵和重跑的存在。
+- **清单**：`manifest.json` 记录实验身份（编号、模式、版本、镜像摘要、`paramsSha256`、`manifestSha256`、负载参数、节点预算、压测位置）与文件清单，是回溯入口；三组对照的一致性检查以这些字段为输入。`manifestSha256` 已覆盖探针、preStop、宽限期等生命周期配置，不单列摘要。
+- **分析与连续性**：`continuity/` 做扩容接流与缩容退出验证，有两种形态——独立触发（fixed 模式下经 `cli scale` 制造一次副本增减，`observe` 记录事件）和并入自研控制器正式运行（只观察，触发来自控制器）。不做逐请求分析，只按窗口与触发时刻归因。
+- **归档**：正式归档的 `meta.md`、结果与图放 `course/docs/experiments/<id>/`，原始数据不入库。
+
+## 6. 跨包约定：记录与产物
+
+实验产物统一放在 `course/.evidence/experiments/<id>/`：
+
+```text
+<id>/
+├─ manifest.json        experiments 写
+├─ records/
+│  ├─ load.jsonl        load 写
+│  ├─ cluster.jsonl     observe 写：服务级 + Pod 级 + 窗口指标
+│  └─ events.jsonl      observe 写：伸缩触发、Pod 生命周期、决策、异常
+├─ raw/                 压测原始报告、kubectl dump
+└─ figures/             analysis 写，只留最终图
+```
+
+三类记录，各有唯一写入者：
+
+| 记录 | 写入者 | 内容 |
+| --- | --- | --- |
+| `load` | `load` | 压测端事实，不查集群 |
+| `cluster` | `observe` | 集群侧状态与窗口统计，不从压测报告反推 |
+| `events` | `observe` | 伸缩触发、Pod 生命周期、控制器决策、异常 |
+
+字段（T02 维护字段字典与单位）：
+
+- **`load`**：每窗口的目标到达率、实际发出率、完成量、未发出量；按结果分类的计数（成功、4xx、5xx、超时、连接失败）；关键操作延迟分位（P50/P95/P99）；业务完成（订单实际创建数）；阶段标记（阶段名与起止时间）。
+- **`cluster` 服务级**：期望/实际/就绪副本、endpoint 数、服务 QPS、CPU 与内存的 requests 和实际用量。
+- **`cluster` Pod 级**：Pod 名、UID、所在节点、状态、是否就绪、逐 Pod 请求计数、CPU 与内存。
+- **`cluster` 预算**：节点 Allocatable、已分配、余量、Pending 与配额拒绝原因。
+- **`cluster` 窗口**：固定窗口起止与数据有效性；缺失不得记成零。
+- **`events` 伸缩触发**：时间、服务、from→to、触发方（`hpa` / `autoscaler` / 手动）、原因、期望/实际/就绪副本、结果。
+- **`events` Pod 生命周期**：创建、就绪、开始终止、终止完成，带 UID 与节点。
+- **`events` 控制器决策**：候选/最终目标、预算判断、选择原因、执行结果。
+- **`events` 异常**：调度失败、配额拒绝、探针失败、OOM。
+
+规则：
+
+- **一种记录只有一个写入者**，字段共用一个字典（T02 维护），谁也不能替别人补记录。
+- 伸缩触发由 `observe` 归一：HPA 看对象状态变化与它发出的事件，`autoscaler` 读决策记录；`scale` 的触发消息写在自己的证据 JSON 里，归档时由 `experiments` 原样并入 `events`（只搬运，不生成内容）。
+- 不做逐请求记录：连续性问题只按窗口与触发时刻归因，不推断单条请求。
+- 共用字段至少带实验编号、UTC 时间戳与服务名，实例事件另带 Pod UID。
+- 没有后台常驻服务：`observe` 前台运行期间写文件，`query` / `events` 直接读记录与集群状态。
+
+## 附录
+
+### A. 状态
+
+| 包 | 状态 | 说明 |
+| --- | --- | --- |
+| `lib/kubernetes` | 已实现（宿主侧） | `Cluster` 覆盖 kubectl 读取/apply/exec/scale/等待；`read_resources`/`scale_deployment` 保留；in-cluster 传输仍为接口，待 C 接入 |
+| `lib/metrics` | 骨架 | 仅 `query` 接口；T01 的 metrics.k8s.io 读取暂经 `lib.kubernetes` 的 raw API |
+| `lib/storage` | 部分实现 | 原子 JSON 写入与严格读取已实现；JSONL/记录格式与字段由 B 维护 |
+| `lib/config` | 已实现 | 加载、必填校验、sha256、params/manifest 摘要 |
+| `cli/deploy` | 已实现 | `deploy` / `stop` / `status` / `restore` / `scale` / `status --check` 与三种模式 |
+| `cli/query` | 骨架 | 服务级、Pod 级与事件流接口已建；实现待补 |
+| `cli/observe` | 骨架 | 接口已建；需实现采样与伸缩触发、Pod 生命周期的事件归一 |
+| `cli/load` | 骨架 | 接口已建；需实现阶段执行与压测端记录 |
+| `autoscaler` | 骨架 | 包已按集群内形态建立；决策、循环、适配器、`/status` 待实现 |
+| `experiments` | 骨架 | 入口与 batch/manifest/continuity/analysis 接口已建；实现待补 |
+
+### B. 起步命令
+
+在 `course/src` 下运行（Python 3.12+，仅标准库）：
+
+```powershell
+python -B -m cli deploy fixed
+python -B -m cli status
+python -B -m cli status --check
+python -B -m cli status --check --checks shared,persistence
+python -B -m cli status --check --checks restart-desktop
+python -B -m cli query services
+python -B -m cli query pods --service carts
+python -B -m cli events --since 10m
+python -B -m cli scale --service carts --replicas 2
+python -B -m cli deploy hpa
+python -B -m cli deploy fixed
+python -B -m cli deploy autoscaler
+python -B -m cli stop
+python -B -m cli observe --experiment E01 --duration 300
+python -B -m cli load run --plan plans/smoke.json
+python -B -m experiments run --matrix plans/modes.json
+```
+
+离线测试（在 `course/src` 下运行，发现与放置规则见硬约束 8）：
+
+```powershell
+python -B -m unittest discover -s . -p "test_*.py" -v
+```

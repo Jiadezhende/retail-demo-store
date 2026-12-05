@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: catalog-mysql
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-mysql
+$patch: delete
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: catalog-db
+$patch: delete
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-rabbitmq
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-rabbitmq
+$patch: delete
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orders-rabbitmq
+$patch: delete

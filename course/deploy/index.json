@@ -1,0 +1,22 @@
+{
+  "clusterConfig": "../skills/kind-cluster/assets/cluster.json",
+  "localConfig": "local.json",
+  "retail": {
+    "base": "retail/base/kubernetes.yaml",
+    "overlay": "retail/overlays/local",
+    "upstreamLock": "retail/upstream.lock.json",
+    "imagesLock": "retail/images.lock.json"
+  },
+  "lab": {
+    "controlPlane": "lab/control-plane.json",
+    "metrics": "lab/metrics.json"
+  },
+  "control": {
+    "targets": "control/targets.json",
+    "params": {
+      "fixed": "control/fixed/params.json",
+      "hpa": "control/hpa/params.json",
+      "autoscaler": "control/autoscaler/params.json"
+    }
+  }
+}

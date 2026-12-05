@@ -1,0 +1,13 @@
+{
+  "version": "v0.8.0",
+  "manifest": "lab/metrics-server.yaml",
+  "manifestUrl": "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml",
+  "manifestSha256": "ff64d1a13b9ac3b0635f0dd985815fb44c23eed4706c04e5db1daadf6bc0a83b",
+  "image": "m.daocloud.io/registry.k8s.io/metrics-server/metrics-server@sha256:5dd31abb8093690d9624a53277a00d2257e7e57e6766be3f9f54cf9f54cddbc1",
+  "requests": {
+    "cpu": "100m",
+    "memory": "200Mi"
+  },
+  "resolutionSeconds": 15,
+  "insecureKubeletTls": true
+}
