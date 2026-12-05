@@ -1,19 +1,57 @@
-"""`scale --service <名> --replicas <n>` 命令骨架。
+"""`scale --service <名> --replicas <n>`：仅 fixed 模式下改单个已登记业务服务。"""
+from __future__ import annotations
 
-仅 fixed 模式可用：要求无 HPA、无控制器在跑，服务已登记。
-TODO(A): 实现前置校验、改副本、等待就绪与触发消息证据；不与 deploy 并发。
-"""
-
-from cli import output
-
-COMMAND = "scale"
-STAGE = "cli.deploy"
+from . import Environment, command_run, require, utc
+from .modes import live_mode
 
 
-def run(*, service: str, replicas: int) -> int:
-    """TODO(A): 调整单个已登记服务的副本数并输出触发消息。"""
-    return output.fail(
-        COMMAND,
-        stage=STAGE,
-        message="scale 尚未实现；骨架阶段只提供命令面与输出契约",
-    )
+def scale_service(env: Environment, service: str, replicas: int) -> dict:
+    env.check_lease()
+    require(service in env.business_services,
+            f"Service is not registered for scale: {service}")
+    require(isinstance(replicas, int) and not isinstance(replicas, bool) and replicas >= 0,
+            "replicas must be a non-negative integer")
+    mode = live_mode(env)
+    require(mode == "fixed", f"scale requires fixed mode without HPA or controller; current mode is {mode}")
+    require(not env.cluster.get("hpa", namespace=env.namespace)["items"], "HPA exists; scale is not allowed")
+    require(not env.cluster.workload_pods("deployment", env.controller, namespace=env.control_ns),
+            "autoscaler is running; scale is not allowed")
+    before = env.cluster.get("deployment", service, namespace=env.namespace)["spec"].get("replicas", 1)
+    triggered = {
+        "at": utc().isoformat(),
+        "experimentId": None,
+        "service": service,
+        "from": before,
+        "to": replicas,
+        "by": "cli scale",
+        "command": "scale",
+    }
+    env.save("scale-trigger", triggered)
+    env.cluster.scale("deployment", service, replicas, namespace=env.namespace)
+    env.cluster.wait_workload("deployment", service, namespace=env.namespace, replicas=replicas)
+    obj = env.cluster.get("deployment", service, namespace=env.namespace)
+    result = {
+        "passed": True,
+        "service": service,
+        "from": before,
+        "to": replicas,
+        "desired": obj["spec"].get("replicas"),
+        "ready": obj.get("status", {}).get("readyReplicas", 0),
+        "pods": [pod["metadata"]["uid"] for pod in env.cluster.workload_pods(
+            "deployment", service, namespace=env.namespace)],
+        "trigger": triggered,
+        "mode": mode,
+        "evidence": env.evidence_rel(),
+        "checkedAt": utc().isoformat(),
+    }
+    env.save("result", result)
+    return result
+
+
+def run(*, service: str, replicas: int) -> dict:
+    return command_run("scale", lambda env: _run(env, service=service, replicas=replicas))
+
+
+def _run(env: Environment, *, service: str, replicas: int) -> dict:
+    with env.mutation():
+        return scale_service(env, service, replicas)

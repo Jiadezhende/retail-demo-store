@@ -1,6 +1,11 @@
 {
   "clusterConfig": "course/skills/kind-cluster/assets/cluster.json",
   "overlay": "course/deploy/retail/overlays/local",
+  "controlParams": {
+    "fixed": "course/deploy/control/fixed/params.json",
+    "hpa": "course/deploy/control/hpa/params.json",
+    "autoscaler": "course/deploy/control/autoscaler/params.json"
+  },
   "namespace": "retail-dev",
   "context": "kind-retail-kind",
   "evidenceDir": "course/.evidence/retail",
@@ -88,23 +93,6 @@
       },
       "resolutionSeconds": 15,
       "insecureKubeletTls": true
-    }
-  },
-  "modes": {
-    "parameterStatus": "development defaults; freeze after S0",
-    "B0": {
-      "replicas": {
-        "catalog": 1,
-        "carts": 1
-      }
-    },
-    "B1": {
-      "minReplicas": 1,
-      "maxReplicas": 4,
-      "cpuUtilization": 60,
-      "scaleUpPeriodSeconds": 15,
-      "scaleDownWindowSeconds": 60,
-      "scaleDownPeriodSeconds": 30
     }
   },
   "restoreVolumes": [

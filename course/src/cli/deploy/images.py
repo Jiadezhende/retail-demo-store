@@ -1,11 +1,95 @@
-"""deploy 内部步骤：镜像准备骨架，不作为独立命令暴露。
+"""deploy 内部步骤：按锁文件准备镜像并导入节点。"""
+from __future__ import annotations
 
-TODO(A): 按镜像锁准备、校验并加载镜像，返回锁定的摘要与本地引用。
-"""
+import json
 
-from collections.abc import Mapping
+from lib.config import load, sha256_file
+from lib.storage import write_json_atomic
+
+from . import Environment, DeploymentError, require
 
 
-def prepare() -> Mapping[str, object]:
-    """TODO(A): 准备 deploy 所需镜像；由 deploy 在加锁后调用。"""
-    raise NotImplementedError("TODO(A): 实现镜像准备")
+def _inspect(env: Environment, ref: str) -> dict:
+    try:
+        output = env.docker_run("image", "inspect", ref)
+    except DeploymentError as error:
+        raise DeploymentError(f"Image missing locally: {ref}") from error
+    return json.loads(output)[0]
+
+
+def _present(env: Environment, ref: str) -> bool:
+    try:
+        env.docker_run("image", "inspect", ref)
+        return True
+    except DeploymentError:
+        return False
+
+
+def prepare(env: Environment) -> dict:
+    """校验/锁定官方与后端镜像，必要时拉取、打标签并导入工作节点。"""
+    previous = {image["name"]: image for image in load(env.image_lock_path)["images"]} if env.image_lock_path.exists() else {}
+    locked = []
+    for image in env.config["images"]:  # type: ignore[index]
+        old = previous.get(image["name"])
+        ref = old["pullRef"] if old else image["pull"]
+        env.log(f"Preparing {image['name']}: {ref}")
+        if not _present(env, ref):
+            for attempt in range(3):
+                try:
+                    env.docker_run("pull", ref, timeout=600)
+                    break
+                except DeploymentError:
+                    if attempt == 2:
+                        raise
+                    env.log(f"Retrying the same approved source for {image['name']}")
+        info = _inspect(env, ref)
+        require(info["Os"] == "linux" and info["Architecture"] == "amd64", "Unexpected image platform")
+        prefix = image["pull"].rsplit(":", 1)[0] + "@"
+        digest = next((value for value in info.get("RepoDigests", []) if value.startswith(prefix)), None)
+        require(digest, f"Missing registry digest for {image['name']}")
+        if old:
+            require(info["Id"] == old["imageId"], "Locked image content changed")
+        tag = image["upstream"].rsplit(":", 1)[1]
+        local_ref = f"retail-course/{image['name']}:{tag}-{info['Id'].split(':')[1][:12]}"
+        env.docker_run("tag", ref, local_ref)
+        locked.append({**image, "pullRef": digest, "imageId": info["Id"], "localRef": local_ref})
+        env.save("images-progress", {"images": locked})
+    value = {"platform": "linux/amd64", "images": locked}
+    write_json_atomic(env.image_lock_path, value)
+    if not _node_images_ready(env, locked):
+        env.kind_load([image["localRef"] for image in locked])
+    return env.save("images", value)  # type: ignore[return-value]
+
+
+def _node_images_ready(env: Environment, locked: list[dict]) -> bool:
+    """节点 containerd 已有所需镜像且 ID 一致时跳过 kind load。"""
+    for node in env.cluster_config["nodes"]:
+        if node["role"] != "worker":
+            continue
+        try:
+            images = json.loads(env.docker_run("exec", node["name"], "crictl", "images", "-o", "json"))["images"]
+        except DeploymentError:
+            return False
+        for expected in locked:
+            actual = next((image for image in images
+                           if "docker.io/" + expected["localRef"] in image.get("repoTags", [])), None)
+            if actual is None or actual["id"] != expected["imageId"]:
+                return False
+    return True
+
+
+def prepare_metrics(env: Environment) -> dict:
+    """准备锁定版本的 Metrics Server 镜像并导入控制平面。"""
+    metric = env.platform["metrics"]  # type: ignore[index]
+    path = env.deploy_dir / str(metric["manifest"])
+    require(sha256_file(path) == metric["manifestSha256"], "Metrics manifest digest changed")
+    ref = str(metric["image"])
+    if not _present(env, ref):
+        env.docker_run("pull", ref, timeout=600)
+    info = _inspect(env, ref)
+    require(info["Os"] == "linux" and info["Architecture"] == "amd64", "Metrics image platform mismatch")
+    local = "retail-course/metrics-server:v0.8.0-" + info["Id"].split(":")[1][:12]
+    env.docker_run("tag", ref, local)
+    control_plane = [node["name"] for node in env.cluster_config["nodes"] if node["role"] == "control-plane"]
+    env.kind_load([local], nodes=control_plane)
+    return env.save("platform-image", {"pullRef": ref, "localRef": local, "imageId": info["Id"]})  # type: ignore[return-value]

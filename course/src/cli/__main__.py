@@ -5,18 +5,18 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from cli.deploy import deploy, restore, scale, status, stop
-from cli.deploy.modes import MODES
+from cli import output
+from cli.deploy import MODES, deploy, restore, scale, status, stop
 from cli.load import runner as load_runner
 from cli.observe import sampler
 from cli.query import events, pods, services
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """按 README_NEW 第 3 节命令表构造子命令与参数。"""
+    """按 README 第 3 节命令表构造子命令与参数。"""
     parser = argparse.ArgumentParser(
         prog="python -m cli",
-        description="实验平台 CLI（骨架阶段：业务命令返回 not_implemented）",
+        description="实验平台 CLI",
     )
     commands = parser.add_subparsers(
         dest="command", required=True, metavar="<command>"
@@ -26,32 +26,41 @@ def build_parser() -> argparse.ArgumentParser:
     deploy_parser.add_argument(
         "mode",
         nargs="?",
-        choices=tuple(MODES),
+        choices=MODES,
         default="fixed",
         help="部署模式，缺省 fixed",
     )
     deploy_parser.add_argument(
-        "--smoke", action="store_true", help="部署后执行快速验证"
+        "--smoke", action="store_true", help="部署后执行一次真实购物验证"
     )
     deploy_parser.set_defaults(
-        handler=lambda args: deploy.run(mode=args.mode, smoke=args.smoke)
+        handler=lambda args: output.success("deploy", deploy.run(mode=args.mode, smoke=args.smoke))
     )
 
     stop_parser = commands.add_parser("stop", help="停止控制方并把业务副本缩到 0")
-    stop_parser.set_defaults(handler=lambda args: stop.run())
+    stop_parser.set_defaults(handler=lambda args: output.success("stop", stop.run()))
 
     status_parser = commands.add_parser("status", help="查看当前模式、副本与指标")
-    status_parser.add_argument("--check", action="store_true", help="附加环境检查")
-    status_parser.set_defaults(handler=lambda args: status.run(check=args.check))
+    status_parser.add_argument("--check", action="store_true",
+                               help="运行破坏性平台验收（会切换模式、压测、重启节点并清空数据）")
+    status_parser.add_argument("--checks", help="逗号分隔的验收项，缺省全部")
+    status_parser.set_defaults(
+        handler=lambda args: output.success(
+            "status",
+            status.run(check=args.check, checks=args.checks.split(",") if args.checks else None),
+        )
+    )
 
     restore_parser = commands.add_parser("restore", help="清空业务数据并回到 fixed")
-    restore_parser.set_defaults(handler=lambda args: restore.run())
+    restore_parser.set_defaults(handler=lambda args: output.success("restore", restore.run()))
 
     scale_parser = commands.add_parser("scale", help="仅 fixed 模式下调整单服务副本")
-    scale_parser.add_argument("--service", required=True, help="已登记的服务名")
+    scale_parser.add_argument("--service", required=True, help="已登记的业务服务名")
     scale_parser.add_argument("--replicas", required=True, type=int, help="目标副本数")
     scale_parser.set_defaults(
-        handler=lambda args: scale.run(service=args.service, replicas=args.replicas)
+        handler=lambda args: output.success(
+            "scale", scale.run(service=args.service, replicas=args.replicas)
+        )
     )
 
     query_parser = commands.add_parser("query", help="只读查询")
@@ -101,11 +110,31 @@ def _configure_streams() -> None:
             reconfigure(encoding="utf-8")
 
 
+def _command_label(argv: Sequence[str]) -> str:
+    if not argv:
+        return "cli"
+    if argv[0] in ("query", "load") and len(argv) > 1:
+        return f"{argv[0]} {argv[1]}"
+    return str(argv[0])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """解析 argv 并调用所选命令；未知命令由 argparse 以退出码 2 结束。"""
     _configure_streams()
-    args = build_parser().parse_args(argv)
-    return args.handler(args)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(arguments)
+    try:
+        return int(args.handler(args))
+    except Exception as error:
+        print(str(error), file=sys.stderr)
+        return output.fail(
+            _command_label(arguments),
+            stage=_command_label(arguments),
+            message=str(error),
+            code="runtime",
+            exit_code=1,
+            evidence=getattr(error, "evidence", None),
+        )
 
 
 if __name__ == "__main__":

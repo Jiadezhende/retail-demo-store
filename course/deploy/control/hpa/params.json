@@ -1,0 +1,10 @@
+{
+  "parameterStatus": "development defaults; freeze after S0",
+  "reservationReplicas": 1,
+  "minReplicas": 1,
+  "maxReplicas": 4,
+  "cpuUtilization": 60,
+  "scaleUpPeriodSeconds": 15,
+  "scaleDownWindowSeconds": 60,
+  "scaleDownPeriodSeconds": 30
+}

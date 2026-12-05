@@ -1,0 +1,8 @@
+{
+  "parameterStatus": "development defaults; freeze after S0",
+  "reservationReplicas": 1,
+  "replicas": {
+    "catalog": 1,
+    "carts": 1
+  }
+}

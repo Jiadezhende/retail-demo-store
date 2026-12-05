@@ -1,13 +1,39 @@
-"""共用结构化数据读写；不定义实验结论或业务字段口径。"""
-from collections.abc import Mapping, Sequence
+"""记录读写：原子 JSON 写入与严格读取；格式由各记录拥有者定义。"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
 from pathlib import Path
 
 
-def append_records(path: Path, records: Sequence[Mapping[str, object]]) -> None:
-    """TODO(B): 确定序列化格式、追加规则与失败处理，不覆盖历史运行。"""
-    raise NotImplementedError("TODO(B): 实现记录追加")
+def write_json_atomic(path: Path, data: object) -> Path:
+    """同目录临时文件写完后原子替换，失败不留半截文件。"""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    handle, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+    return target
 
 
-def read_records(path: Path) -> Sequence[Mapping[str, object]]:
-    """TODO(B): 读取并校验格式；损坏或缺失数据不得静默忽略。"""
-    raise NotImplementedError("TODO(B): 实现记录读取")
+def read_json(path: Path) -> object:
+    """读取 JSON；缺失或损坏必须报错，不静默忽略。"""
+    target = Path(path)
+    try:
+        return json.loads(target.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise ValueError(f"Missing record: {target}") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Corrupt record: {target}: {error}") from error
