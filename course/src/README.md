@@ -19,8 +19,8 @@ CLI 只提供可组合的命令，不判断实验该怎么跑；批量评测是 
 
 | 包 | 角色 | 入口 | 依赖方向 | 状态 |
 | --- | --- | --- | --- | --- |
-| `lib/` | 共用技术能力，宿主与集群通用 | 被导入 | 只用标准库 | `kubernetes`/`config`/`storage` 已实现；`incluster` 与 `metrics` 记录契约待 B/C |
-| `cli/` | 命令行入口：部署、伸缩、观测、查询、压测 | `python -m cli` | `lib` | `deploy` 系列已实现；`query`/`observe`/`load` 骨架 |
+| `lib/` | 共用技术能力，宿主与集群通用 | 被导入 | 只用标准库 | `kubernetes`/`config`/`storage`/`metrics` 已实现；`incluster` 待 C |
+| `cli/` | 命令行入口：部署、伸缩、观测、查询、压测 | `python -m cli` | `lib` | `deploy` 系列已实现；`query`/`observe`/`load` 已实现（B） |
 | `autoscaler/` | `deploy autoscaler` 的集群内控制器 | `main.py` | `core`/`ports`，`adapters` 接 `lib` | 骨架 |
 | `experiments/` | 批量评测编排与归档 | `python -m experiments` | `lib` + subprocess 调 `cli` | 骨架 |
 
@@ -280,13 +280,13 @@ experiments/
 | 包 | 状态 | 说明 |
 | --- | --- | --- |
 | `lib/kubernetes` | 已实现（宿主侧） | `Cluster` 覆盖 kubectl 读取/apply/exec/scale/等待；`read_resources`/`scale_deployment` 保留；in-cluster 传输仍为接口，待 C 接入 |
-| `lib/metrics` | 骨架 | 仅 `query` 接口；T01 的 metrics.k8s.io 读取暂经 `lib.kubernetes` 的 raw API |
-| `lib/storage` | 部分实现 | 原子 JSON 写入与严格读取已实现；JSONL/记录格式与字段由 B 维护 |
+| `lib/metrics` | 已实现 | Prometheus 文本解析/筛选、metrics-server 用量、逐 Pod 应用计数抓取；口径见 T02 字段字典 |
+| `lib/storage` | 已实现 | 原子 JSON 写入与严格读取；JSONL 追加/严格读取（B） |
 | `lib/config` | 已实现 | 加载、必填校验、sha256、params/manifest 摘要 |
 | `cli/deploy` | 已实现 | `deploy` / `stop` / `status` / `restore` / `scale` / `status --check` 与三种模式 |
-| `cli/query` | 骨架 | 服务级、Pod 级与事件流接口已建；实现待补 |
-| `cli/observe` | 骨架 | 接口已建；需实现采样与伸缩触发、Pod 生命周期的事件归一 |
-| `cli/load` | 骨架 | 接口已建；需实现阶段执行与压测端记录 |
+| `cli/query` | 已实现 | 服务级、Pod 级只读视图与事件流；含 query/observe/load 共用的只读上下文 |
+| `cli/observe` | 已实现 | 前台采样写 cluster/events 记录，收尾导出 summary.json |
+| `cli/load` | 已实现 | 计划驱动的分阶段负载（集群内 Node 执行器），写 load.jsonl 与 summary.json |
 | `autoscaler` | 骨架 | 包已按集群内形态建立；决策、循环、适配器、`/status` 待实现 |
 | `experiments` | 骨架 | 入口与 batch/manifest/continuity/analysis 接口已建；实现待补 |
 
