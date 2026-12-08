@@ -1,0 +1,14 @@
+{
+  "name": "s0-unified",
+  "windowSeconds": 15,
+  "drainSeconds": 10,
+  "timeoutMs": 8000,
+  "maxConcurrency": 64,
+  "mix": { "browse": 70, "cart": 20, "checkout": 10 },
+  "phases": [
+    { "name": "baseline", "rps": 1, "durationSeconds": 120 },
+    { "name": "step", "rps": 6, "durationSeconds": 180 },
+    { "name": "ramp", "fromRps": 6, "toRps": 16, "durationSeconds": 240 },
+    { "name": "recover", "rps": 1, "durationSeconds": 180 }
+  ]
+}

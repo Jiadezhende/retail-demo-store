@@ -24,22 +24,39 @@ class CliContractTest(unittest.TestCase):
                 main(["unknown"])
         self.assertEqual(caught.exception.code, 2)
 
-    def test_unmigrated_commands_emit_not_implemented(self):
+    def test_commands_fail_runtime_without_cluster(self):
+        """实现完成后：无集群环境（kubeconfig 缺失）时命令以退出码 1 报 runtime 错。"""
         cases = (
             ("query", "services"),
             ("query", "pods", "--service", "carts"),
             ("events", "--since", "10m"),
             ("observe", "--duration", "10"),
-            ("load", "run", "--plan", "plans/smoke.json"),
         )
         for argv in cases:
             with self.subTest(argv=argv):
                 code, stdout = self.run_cli(*argv)
-                self.assertEqual(code, 2)
+                self.assertEqual(code, 1)
                 payload = json.loads(stdout)
                 self.assertEqual(payload["schemaVersion"], 1)
                 self.assertFalse(payload["ok"])
-                self.assertEqual(payload["error"]["code"], "not_implemented")
+                self.assertEqual(payload["error"]["code"], "runtime")
+
+    def test_load_run_with_missing_plan_is_usage_error(self):
+        code, stdout = self.run_cli("load", "run", "--plan", "plans/definitely-missing.json")
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+
+    def test_load_run_with_invalid_plan_is_usage_error(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp) / "bad.json"
+            plan.write_text('{"phases": []}', encoding="utf-8")
+            code, stdout = self.run_cli("load", "run", "--plan", str(plan))
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
 
     def test_help_exits_success(self):
         with contextlib.redirect_stdout(io.StringIO()):

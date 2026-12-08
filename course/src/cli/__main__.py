@@ -97,7 +97,12 @@ def build_parser() -> argparse.ArgumentParser:
     load_run_parser.add_argument(
         "--plan", required=True, type=Path, help="负载计划路径"
     )
-    load_run_parser.set_defaults(handler=lambda args: load_runner.run(plan=args.plan))
+    load_run_parser.add_argument(
+        "--experiment", help="实验编号；缺省取计划内 experiment 或自动生成"
+    )
+    load_run_parser.set_defaults(
+        handler=lambda args: load_runner.run(plan=args.plan, experiment=args.experiment)
+    )
 
     return parser
 

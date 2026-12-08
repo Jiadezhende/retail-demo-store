@@ -1,21 +1,305 @@
-"""`load run --plan <路径>` 命令骨架：前台执行四阶段负载。
+"""`load run --plan <路径>`：前台执行分阶段负载并写压测端记录。
 
-TODO(B): 按计划执行四阶段负载，记录压测端事实（到达/发出/完成、结果分类、
-延迟分位、业务完成与阶段标记），写 load.jsonl 与 summary.json；不查集群。
+负载由固定执行器 Pod 内的有界 Node 进程发出（与 T01 诊断负载同一形态，
+三组对照压测位置一致）；每窗口一条 load.jsonl 记录：目标到达率、实际发出率、
+完成量、未发出量、五类结果计数、关键操作 P50/P95/P99、订单创建数与阶段标记。
+本命令不查集群业务状态；窗口失败记为无效并继续，绝不填零。
+
+计划文件（JSON，样例见 cli/load/plans/smoke.json）：
+{
+  "name": "smoke",
+  "experiment": "E01",            // 可选；缺省 load-<UTC>
+  "windowSeconds": 15,
+  "drainSeconds": 10,              // 可选；窗口收尾等待在飞请求
+  "timeoutMs": 8000,
+  "maxConcurrency": 64,
+  "mix": {"browse": 70, "cart": 20, "checkout": 10},
+  "phases": [                     // 四阶段：低负载 / 阶跃 / 渐增 / 回落
+    {"name": "baseline", "rps": 1, "durationSeconds": 60},
+    {"name": "step", "rps": 5, "durationSeconds": 60},
+    {"name": "ramp", "fromRps": 5, "toRps": 12, "durationSeconds": 120},
+    {"name": "recover", "rps": 1, "durationSeconds": 60}
+  ]
+}
 """
+from __future__ import annotations
 
+import json
+import signal
+import sys
+import threading
+import time
 from pathlib import Path
 
+from lib.config import load as load_config
+from lib.storage import append_jsonl, write_json_atomic
+
 from cli import output
+from cli.load.verify import verify_records
+from cli.query.context import DEFAULT_EXECUTOR, load_context, utc_now
 
 COMMAND = "load run"
 STAGE = "cli.load"
 
+EXECUTOR_SCRIPT = Path(__file__).with_name("executor.js")
+FLOW_KINDS = ("browse", "cart", "checkout")
+RESULT_KINDS = ("success", "http4xx", "http5xx", "timeout", "connectError")
 
-def run(*, plan: Path) -> int:
-    """TODO(B): 执行负载计划并写压测记录。"""
-    return output.fail(
-        COMMAND,
-        stage=STAGE,
-        message="load run 尚未实现；骨架阶段只提供命令面与输出契约",
-    )
+
+class PlanError(ValueError):
+    """负载计划非法；对应退出码 2（用法错误）。"""
+
+
+def log(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------------- 计划解析（纯函数）
+
+def parse_plan(data: dict) -> dict:
+    if not isinstance(data, dict):
+        raise PlanError("plan must be a JSON object")
+    phases = data.get("phases")
+    if not isinstance(phases, list) or not phases:
+        raise PlanError("plan.phases must be a non-empty list")
+    parsed_phases = []
+    for index, phase in enumerate(phases):
+        if not isinstance(phase, dict):
+            raise PlanError(f"phases[{index}] must be an object")
+        name = phase.get("name")
+        duration = phase.get("durationSeconds")
+        if not name or not isinstance(name, str):
+            raise PlanError(f"phases[{index}].name is required")
+        if not isinstance(duration, (int, float)) or duration <= 0:
+            raise PlanError(f"phases[{index}].durationSeconds must be positive")
+        if "rps" in phase:
+            start = end = _rate(phase["rps"], f"phases[{index}].rps")
+        elif "fromRps" in phase and "toRps" in phase:
+            start = _rate(phase["fromRps"], f"phases[{index}].fromRps")
+            end = _rate(phase["toRps"], f"phases[{index}].toRps")
+        else:
+            raise PlanError(f"phases[{index}] needs rps or fromRps+toRps")
+        parsed_phases.append({"name": name, "durationSeconds": float(duration),
+                              "fromRps": start, "toRps": end})
+    mix = data.get("mix", {"browse": 70, "cart": 20, "checkout": 10})
+    if not isinstance(mix, dict) or any(k not in mix or not isinstance(mix[k], (int, float))
+                                        or mix[k] < 0 for k in FLOW_KINDS):
+        raise PlanError(f"plan.mix must cover {FLOW_KINDS} with non-negative weights")
+    if not any(mix[k] > 0 for k in FLOW_KINDS):
+        raise PlanError("plan.mix must not be all zero")
+    window = data.get("windowSeconds", 15)
+    if not isinstance(window, (int, float)) or window <= 0:
+        raise PlanError("plan.windowSeconds must be positive")
+    return {
+        "name": str(data.get("name", "load")),
+        "experiment": data.get("experiment"),
+        "windowSeconds": float(window),
+        "drainSeconds": float(data.get("drainSeconds", 10)),
+        "timeoutMs": int(data.get("timeoutMs", 8000)),
+        "maxConcurrency": int(data.get("maxConcurrency", 64)),
+        "mix": {k: float(mix[k]) for k in FLOW_KINDS},
+        "phases": parsed_phases,
+    }
+
+
+def _rate(value: object, where: str) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+        raise PlanError(f"{where} must be a non-negative number")
+    return float(value)
+
+
+def windows(plan: dict) -> list[dict]:
+    """把阶段切成固定窗口；每窗口给出起止速率与目标到达量（梯形积分）。"""
+    result = []
+    width = plan["windowSeconds"]
+    offset = 0.0
+    for phase in plan["phases"]:
+        span = phase["durationSeconds"]
+        cursor = 0.0
+        while cursor < span - 1e-9:
+            length = min(width, span - cursor)
+            rate_start = phase["fromRps"] + (phase["toRps"] - phase["fromRps"]) * (cursor / span)
+            rate_end = phase["fromRps"] + (phase["toRps"] - phase["fromRps"]) * ((cursor + length) / span)
+            result.append({
+                "phase": phase["name"],
+                "offsetSeconds": offset,
+                "seconds": length,
+                "fromRps": rate_start,
+                "toRps": rate_end,
+                "targetArrivals": (rate_start + rate_end) / 2 * length,
+            })
+            cursor += length
+            offset += length
+    return result
+
+
+def rates_per_second(window: dict) -> list[int]:
+    """窗口内逐秒目标到达数；总量按窗口目标取整，逐秒线性插值。"""
+    whole = int(round(window["targetArrivals"]))
+    seconds = max(1, int(round(window["seconds"])))
+    if whole <= 0:
+        return [0] * seconds
+    base, remainder = divmod(whole, seconds)
+    # 斜率方向体现在余数分布上：ramp 上升时余数靠后，下降时靠前
+    rates = [base] * seconds
+    ascending = window["toRps"] >= window["fromRps"]
+    order = range(seconds) if ascending else reversed(range(seconds))
+    for index in list(order)[:remainder]:
+        rates[index] += 1
+    return rates
+
+
+# ---------------------------------------------------------------------- 执行
+
+def _build_script(params: dict) -> str:
+    return "const PARAMS = " + json.dumps(params, separators=(",", ":")) + ";\n" + \
+        EXECUTOR_SCRIPT.read_text(encoding="utf-8").replace("const P = PARAMS;", "const P = PARAMS;", 1)
+
+
+def _executor_target(ctx, executor: str) -> str:
+    """把 deployment/checkout 解析为具体就绪 Pod，保证压测位置可记录、可复现。"""
+    if executor.startswith("pod/"):
+        return executor
+    if executor.startswith("deployment/"):
+        name = executor.split("/", 1)[1]
+        pods = [pod for pod in ctx.cluster.workload_pods("deployment", name, namespace=ctx.namespace)
+                if not pod["metadata"].get("deletionTimestamp")
+                and any(c.get("type") == "Ready" and c.get("status") == "True"
+                        for c in pod.get("status", {}).get("conditions", []))]
+        if not pods:
+            raise RuntimeError(f"执行器 {executor} 没有就绪 Pod；先确认商城已 deploy")
+        return "pod/" + sorted(p["metadata"]["name"] for p in pods)[0]
+    raise PlanError(f"unsupported executor: {executor}")
+
+
+def run(*, plan: Path, experiment: str | None = None) -> int:
+    try:
+        raw = load_config(Path(plan))
+        parsed = parse_plan(raw)
+    except PlanError as error:
+        return output.fail(COMMAND, stage=STAGE, message=str(error), exit_code=2)
+    except Exception as error:
+        return output.fail(COMMAND, stage=STAGE, message=f"plan 读取失败: {error}", exit_code=2)
+
+    ctx = load_context()
+    if not ctx.namespace_exists():
+        raise RuntimeError(f"namespace {ctx.namespace} 不存在；先运行 python -B -m cli deploy fixed")
+    experiment = experiment or parsed.get("experiment") or "load-" + utc_now().strftime("%Y%m%dT%H%M%SZ")
+    executor = _executor_target(ctx, DEFAULT_EXECUTOR)
+    records_dir = ctx.experiment_records_dir(experiment)
+    records_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir = records_dir.parent / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    load_path = records_dir / "load.jsonl"
+
+    plan_windows = windows(parsed)
+    stop = threading.Event()
+
+    def handler(signum, frame):  # noqa: ARG001
+        stop.set()
+
+    signal.signal(signal.SIGINT, handler)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, handler)
+
+    endpoints = {"catalog": "http://catalog:8080", "carts": "http://carts:8080",
+                 "ui": "http://ui:80"}
+    log(f"load experiment={experiment} windows={len(plan_windows)} "
+        f"executor={executor} -> {load_path}")
+
+    started = utc_now()
+    written = 0
+    stopped_early = False
+    phase_seen: dict[str, int] = {}
+    for index, window in enumerate(plan_windows):
+        if stop.is_set():
+            stopped_early = True
+            break
+        first_in_phase = phase_seen.get(window["phase"], 0) == 0
+        phase_seen[window["phase"]] = phase_seen.get(window["phase"], 0) + 1
+        params = {
+            "windowSeconds": window["seconds"],
+            "drainSeconds": parsed["drainSeconds"],
+            "ratesPerSecond": rates_per_second(window),
+            "timeoutMs": parsed["timeoutMs"],
+            "maxConcurrency": parsed["maxConcurrency"],
+            "mix": parsed["mix"],
+            "endpoints": endpoints,
+        }
+        script = _build_script(params)
+        wstart = utc_now()
+        record: dict[str, object] = {
+            "record": "load", "experiment": experiment, "windowIndex": index,
+            "phase": window["phase"], "phaseStart": first_in_phase,
+            "window": {"start": wstart.isoformat(), "end": None,
+                       "seconds": window["seconds"], "valid": False,
+                       "reason": "not executed"},
+            "targetArrivals": window["targetArrivals"],
+            "fromRps": round(window["fromRps"], 3), "toRps": round(window["toRps"], 3),
+            "location": {"executor": executor, "namespace": ctx.namespace},
+        }
+        timeout = window["seconds"] + parsed["drainSeconds"] + 45
+        try:
+            text = ctx.cluster.run(
+                ["exec", "-i", "-n", ctx.namespace, executor, "--", "node"],
+                stdin=script, timeout=timeout)
+        except Exception as error:
+            record["window"]["end"] = utc_now().isoformat()
+            record["window"]["reason"] = f"executor failed: {error}"
+            append_jsonl(load_path, record)
+            (raw_dir / f"window-{index:04d}.log").write_text(str(error), encoding="utf-8")
+            written += 1
+            continue
+        (raw_dir / f"window-{index:04d}.log").write_text(text, encoding="utf-8")
+        wend = utc_now()
+        record["window"]["end"] = wend.isoformat()
+        record["window"]["seconds"] = round((wend - wstart).total_seconds(), 3)
+        try:
+            result = json.loads(text.strip().splitlines()[-1])
+            for key in RESULT_KINDS:
+                int(result["results"][key])
+            issued = int(result["issued"])
+            completed = int(result["completed"])
+            if issued != completed or issued + int(result["unissued"]) < 0:
+                raise ValueError("inconsistent executor counters")
+        except Exception as error:
+            record["window"]["reason"] = f"bad executor output: {error}"
+            append_jsonl(load_path, record)
+            written += 1
+            continue
+        record.update({
+            "window": {**record["window"], "valid": True, "reason": None},
+            "targetArrivals": result["targetArrivals"],
+            "issued": issued,
+            "issuedRate": round(issued / window["seconds"], 3),
+            "completed": completed,
+            "unissued": int(result["unissued"]),
+            "results": {key: int(result["results"][key]) for key in RESULT_KINDS},
+            "latencyMs": result["latencyMs"],
+            "ordersCreated": int(result["ordersCreated"]),
+        })
+        append_jsonl(load_path, record)
+        written += 1
+
+    finished = utc_now()
+    verification = verify_records(records_dir=records_dir)
+    summary = {
+        "record": "loadSummary", "experiment": experiment, "plan": parsed["name"],
+        "mix": parsed["mix"], "windowSeconds": parsed["windowSeconds"],
+        "timeoutMs": parsed["timeoutMs"], "maxConcurrency": parsed["maxConcurrency"],
+        "phases": [{"name": p["name"], "durationSeconds": p["durationSeconds"],
+                    "fromRps": p["fromRps"], "toRps": p["toRps"]} for p in parsed["phases"]],
+        "startedAt": started.isoformat(), "finishedAt": finished.isoformat(),
+        "stoppedEarly": stopped_early,
+        "windowsPlanned": len(plan_windows), "windowsWritten": written,
+        "location": {"executor": executor, "namespace": ctx.namespace},
+        "verification": verification,
+    }
+    write_json_atomic(records_dir / "summary.json", summary)
+    return output.emit({
+        "schemaVersion": output.SCHEMA_VERSION, "command": COMMAND, "ok": True,
+        "experiment": experiment,
+        "records": ctx.evidence_rel(records_dir),
+        "evidence": ctx.evidence_rel(records_dir),
+        "summary": summary,
+    })
