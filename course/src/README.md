@@ -131,7 +131,7 @@ cli/
 | `python -m cli query pods --service <名>` | 该服务的 Pod 明细：UID、节点、状态、就绪、逐 Pod 请求计数 | JSON |
 | `python -m cli events [--since <时段>] [--service <名>]` | 事件流：伸缩触发、Pod 生命周期、控制器决策、异常 | JSON |
 | `python -m cli observe [--duration]` | 前台采样；归一伸缩触发、Pod 生命周期与指标窗口 | `cluster`、`events` |
-| `python -m cli load run --plan` | 前台执行四阶段负载，按计划结束 | `load.jsonl`、`summary.json` |
+| `python -m cli load run --plan` | 前台执行四阶段负载，按计划结束 | `load.jsonl`、`load-summary.json` |
 
 **三种部署模式**：
 
@@ -286,7 +286,7 @@ experiments/
 | `cli/deploy` | 已实现 | `deploy` / `stop` / `status` / `restore` / `scale` / `status --check` 与三种模式 |
 | `cli/query` | 已实现 | 服务级、Pod 级只读视图与事件流；含 query/observe/load 共用的只读上下文 |
 | `cli/observe` | 已实现 | 前台采样写 cluster/events 记录，收尾导出 summary.json |
-| `cli/load` | 已实现 | 计划驱动的分阶段负载（集群内 Node 执行器），写 load.jsonl 与 summary.json |
+| `cli/load` | 已实现 | 计划驱动的分阶段负载（集群内 Node 执行器），写 load.jsonl 与 load-summary.json |
 | `autoscaler` | 骨架 | 包已按集群内形态建立；决策、循环、适配器、`/status` 待实现 |
 | `experiments` | 骨架 | 入口与 batch/manifest/continuity/analysis 接口已建；实现待补 |
 
