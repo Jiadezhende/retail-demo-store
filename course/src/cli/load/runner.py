@@ -140,12 +140,19 @@ def rates_per_second(window: dict) -> list[int]:
     if whole <= 0:
         return [0] * seconds
     base, remainder = divmod(whole, seconds)
-    # 斜率方向体现在余数分布上：ramp 上升时余数靠后，下降时靠前
     rates = [base] * seconds
-    ascending = window["toRps"] >= window["fromRps"]
-    order = range(seconds) if ascending else reversed(range(seconds))
-    for index in list(order)[:remainder]:
-        rates[index] += 1
+    ascending = window["toRps"] > window["fromRps"]
+    descending = window["toRps"] < window["fromRps"]
+    if ascending or descending:
+        # 斜率方向体现在余数分布上：ramp 上升时余数靠后，下降时靠前
+        order = range(seconds) if ascending else reversed(range(seconds))
+        for index in list(order)[:remainder]:
+            rates[index] += 1
+    else:
+        # 平坦窗口：余数均匀间隔铺开，避免低速率到达集中在窗口前段
+        step = seconds / remainder if remainder else 0
+        for k in range(remainder):
+            rates[min(seconds - 1, int((k + 0.5) * step))] += 1
     return rates
 
 
@@ -202,7 +209,7 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, handler)
 
-    endpoints = {"catalog": "http://catalog:8080", "carts": "http://carts:8080",
+    endpoints = {"catalog": "http://catalog:80", "carts": "http://carts:80",
                  "ui": "http://ui:80"}
     log(f"load experiment={experiment} windows={len(plan_windows)} "
         f"executor={executor} -> {load_path}")
@@ -295,7 +302,7 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
         "location": {"executor": executor, "namespace": ctx.namespace},
         "verification": verification,
     }
-    write_json_atomic(records_dir / "summary.json", summary)
+    write_json_atomic(records_dir / "load-summary.json", summary)
     return output.emit({
         "schemaVersion": output.SCHEMA_VERSION, "command": COMMAND, "ok": True,
         "experiment": experiment,
