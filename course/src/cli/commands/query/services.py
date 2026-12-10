@@ -10,23 +10,23 @@ from lib.metrics import MetricsError, pod_usage
 from lib.storage import iter_jsonl
 
 from cli import output
-from cli.query.context import Context, load_context, utc_now
+from cli.services.runtime import Session, utc_now
 
 COMMAND = "query services"
 STAGE = "cli.query"
 
 
-def _endpoints(ctx: Context, service: str) -> int | None:
-    obj = ctx.cluster.get_optional("endpoints", service, ctx.namespace)
+def _endpoints(session: Session, service: str) -> int | None:
+    obj = session.cluster.get_optional("endpoints", service, session.namespace)
     if not obj:
         return None
     return sum(len(subset.get("addresses", [])) for subset in obj.get("subsets", []))
 
 
-def _latest_windows(ctx: Context) -> dict[str, dict]:
+def _latest_windows(session: Session) -> dict[str, dict]:
     """各服务最近一条 observe 写的 cluster 窗口记录（跨实验目录取最新）。"""
     latest: dict[str, dict] = {}
-    for path in ctx.recorded_files("cluster.jsonl"):
+    for path in session.recorded_files("cluster.jsonl"):
         for record in iter_jsonl(path):
             if record.get("record") != "cluster" or record.get("kind") != "service":
                 continue
@@ -38,25 +38,25 @@ def _latest_windows(ctx: Context) -> dict[str, dict]:
     return latest
 
 
-def collect(ctx: Context) -> dict:
-    mode = ctx.live_mode()
-    deployments = {item["metadata"]["name"]: item for item in ctx.business_deployments()}
+def collect(session: Session) -> dict:
+    mode = session.live_mode()
+    deployments = {item["metadata"]["name"]: item for item in session.business_deployments()}
     try:
-        usage = pod_usage(ctx.cluster, ctx.namespace)
+        usage = pod_usage(session.cluster, session.namespace)
     except (MetricsError, KubernetesError) as error:
         usage = {}
         usage_error = str(error)
     else:
         usage_error = None
-    windows = _latest_windows(ctx)
+    windows = _latest_windows(session)
 
     services = []
     for name in sorted(deployments):
         deployment = deployments[name]
         status = deployment.get("status", {})
         selector = deployment["spec"]["selector"]["matchLabels"]
-        pods = ctx.cluster.get("pods", namespace=ctx.namespace,
-                               selector=",".join(f"{k}={v}" for k, v in selector.items()))["items"]
+        pods = session.cluster.get("pods", namespace=session.namespace,
+                                   selector=",".join(f"{k}={v}" for k, v in selector.items()))["items"]
         active = [pod for pod in pods if not pod["metadata"].get("deletionTimestamp")]
         pod_names = [pod["metadata"]["name"] for pod in active]
         used = [usage[pod_name] for pod_name in pod_names if pod_name in usage]
@@ -65,13 +65,13 @@ def collect(ctx: Context) -> dict:
         window = windows.get(name)
         entry = {
             "service": name,
-            "target": name in ctx.targets,
+            "target": name in session.targets,
             "replicas": {
                 "desired": deployment["spec"].get("replicas", 1),
                 "actual": status.get("replicas", 0),
                 "ready": status.get("readyReplicas", 0),
             },
-            "endpoints": _endpoints(ctx, name),
+            "endpoints": _endpoints(session, name),
             "usage": {
                 "valid": bool(pod_names) and len(used) == len(pod_names),
                 "cpuMilli": cpu_milli,
@@ -95,13 +95,13 @@ def collect(ctx: Context) -> dict:
                 "memoryMi": (window.get("memory") or {}).get("usageMi"),
             }
         services.append(entry)
-    return {"mode": mode, "namespace": ctx.namespace, "services": services,
-            "targets": ctx.targets}
+    return {"mode": mode, "namespace": session.namespace, "services": services,
+            "targets": session.targets}
 
 
 def run() -> int:
-    ctx = load_context()
-    payload = collect(ctx)
+    session = Session()
+    payload = collect(session)
     payload["observedAt"] = utc_now().isoformat()
     return output.emit({"schemaVersion": output.SCHEMA_VERSION,
                         "command": COMMAND, "ok": True, **payload})

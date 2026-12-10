@@ -40,33 +40,35 @@ experiments/（D，批量评测）
         │
         ▼
 python -m cli（A/B/C，四组子命令）
-├─ commands/deploy/       部署 · 模式 · 恢复 · 自检 · 单服务副本  ──▶ kubectl / docker / kind
-├─ query/        服务级与 Pod 级只读视图 · 事件流        ──▶ lib.kubernetes / lib.metrics
-├─ observe/      采样 · 事件归一 · 导出                  ──▶ lib.metrics / lib.kubernetes
-└─ load/         四阶段压测 · 压测端记录                 ──▶ HTTP ──▶ Service
+├─ commands/deploy/  部署 · 模式 · 恢复 · 自检 · 单服务副本  ──▶ kubectl / docker / kind
+├─ commands/query/   服务级与 Pod 级只读视图 · 事件流        ──▶ lib.kubernetes / lib.metrics
+├─ commands/observe/ 采样 · 事件归一 · 导出                  ──▶ lib.metrics / lib.kubernetes
+└─ commands/load/    四阶段压测 · 压测端记录                 ──▶ HTTP ──▶ Service
 
+共享服务 cli.services/：settings（配置）、runtime（会话组装）、manifests（清单）、
+state（实时状态）、events（事件规则）、records（记录定位与汇总）
 共用能力 lib/：kubernetes（集群）、metrics（指标）、storage（记录）、config（配置/哈希）
 集群内常驻：autoscaler（仅 `deploy autoscaler`），经 lib 的 in-cluster 传输访问 API
 ```
 
-### 分层迁移（第一阶段）
+### 服务分层
 
 ```mermaid
 flowchart TB
-    A["入口 cli.__main__ / output"] --> B["命令 cli.commands：deploy；query/observe/load 暂留旧目录"]
-    B --> C["服务 cli.services：settings / runtime / manifests / state"]
+    A["入口 cli.__main__ / output"] --> B["命令 cli.commands：deploy / query / observe / load"]
+    B --> C["服务 cli.services：settings / runtime / manifests / state / events / records"]
     C --> D["技术 lib：kubernetes / metrics / config / storage"]
 ```
 
-A 维护配置、运行依赖、清单和实时状态服务；事件和记录服务由 B 在观测接入阶段迁入，不预建空壳。部署 Environment 只组合服务并管理证据、锁和操作状态。
+A 维护配置、运行依赖、清单和实时状态服务；事件和记录服务由 B 在观测接入阶段迁入（events：k8s 事件 / Pod 生命周期 / 控制器决策的归一规则；records：实验记录定位、跨实验检索与收尾汇总）。部署 Environment 只组合服务并管理证据、锁和操作状态；query/observe/load 的只读运行环境由 `services.runtime.Session` 统一组装。
 
-settings 是项目配置唯一解析入口，按需读取 index 指向的配置；namespace 等商城声明由 Kustomize 渲染结果派生。实时控制模式与部署恢复/失败阶段分开判断，部署对外行为保持不变。lib.config/storage 在本阶段保留，避免与观测分支修改冲突。
+settings 是项目配置唯一解析入口，按需读取 index 指向的配置；namespace 等商城声明由 Kustomize overlay 派生（只读命令经 `manifests.overlay_namespace` 轻量读取，部署流程经渲染结果校验）。实时控制模式与部署恢复/失败阶段分开判断，部署对外行为保持不变。
 
 硬约束：
 
 1. `lib` 只用标准库，不 import 任何业务包；换传输或换存储只改这一层。
 2. 集群访问只走 `lib.kubernetes`，指标只走 `lib.metrics`，落盘只走 `lib.storage`，配置与哈希只走 `lib.config`。
-3. 命令流程归 `cli.commands`，共享规则归 `cli.services`；services 不 import commands，命令子包不得互相导入。过渡期 query/observe/load 保留旧位置，待观测分支合入后迁移。
+3. 命令流程归 `cli.commands`，共享规则归 `cli.services`；services 不 import commands，命令子包不得互相导入（共享的会话、事件与记录规则一律下沉 services）。
 4. `autoscaler` 的 `core`、`ports` 零依赖；`controller` 只依赖 `ports`/`core`；`adapters` 是 `lib` 进入控制器的唯一入口；`api` 只读控制器快照。
 5. `experiments` 只通过 subprocess 调 `python -m cli ...`，可依赖 `lib` 处理记录与清单，**不得 import `cli.*` 或 `autoscaler`，也不得直接访问集群或改副本**。
 6. 模式是代码接口，参数是数据：CLI 不把参数写进清单，也不把清单写进代码。
@@ -100,36 +102,45 @@ lib/
 cli/
 ├─ __main__.py         命令分发
 ├─ output.py           单 JSON、退出码、证据路径
-├─ commands/deploy/             部署、停止、恢复、状态、单服务副本
-│  ├─ deploy.py        安装或切换模式（deploy fixed/hpa/autoscaler）
-│  ├─ manifest.py      清单渲染与对象目录（Kustomize → 派生集合/卷/镜像）
-│  ├─ images.py        镜像准备（deploy 内部步骤）
-│  ├─ stop.py          业务副本缩到 0，保留数据（stop）
-│  ├─ status.py        当前状态；--check 跑环境检查（status）
-│  ├─ selfcheck.py     环境检查实现（status --check 调用）
-│  ├─ restore.py       数据与环境恢复（restore）
-│  ├─ scale.py         单服务副本调整（scale，仅 fixed 模式）
-│  ├─ probes.py        真实 Service / 订单 / DynamoDB / 数据计数探针
-│  ├─ selfcheck_load.js HPA 诊断负载（固定 Checkout Pod 内有界 Node 进程）
-│  ├─ guard.py         操作锁与状态记录（deploy/stop/restore/scale 共用）
-│  └─ modes/           三种部署模式
-│     ├─ __init__.py   模式接口与分发
-│     ├─ fixed.py      固定副本
-│     ├─ hpa.py        CPU HPA
-│     └─ autoscaler.py 容量控制器
-├─ query/              只读视图，不改集群
-│  ├─ services.py      服务级快照与窗口指标（query services）
-│  ├─ pods.py          某服务的 Pod 明细与逐 Pod 计数（query pods）
-│  └─ events.py        事件流查询（events）
-├─ observe/            观测与导出
-│  ├─ sampler.py       采样循环：指标、Pod 状态、事件归一
-│  └─ export.py        归一化与导出
-└─ load/               压测
-   ├─ runner.py        阶段执行与压测端记录
-   └─ verify.py        订单与业务结果核对
+├─ commands/           命令流程层（子包不得互相导入）
+│  ├─ deploy/          部署、停止、恢复、状态、单服务副本
+│  │  ├─ deploy.py        安装或切换模式（deploy fixed/hpa/autoscaler）
+│  │  ├─ manifest.py      清单渲染与对象目录（Kustomize → 派生集合/卷/镜像）
+│  │  ├─ images.py        镜像准备（deploy 内部步骤）
+│  │  ├─ stop.py          业务副本缩到 0，保留数据（stop）
+│  │  ├─ status.py        当前状态；--check 跑环境检查（status）
+│  │  ├─ selfcheck.py     环境检查实现（status --check 调用）
+│  │  ├─ restore.py       数据与环境恢复（restore）
+│  │  ├─ scale.py         单服务副本调整（scale，仅 fixed 模式）
+│  │  ├─ probes.py        真实 Service / 订单 / DynamoDB / 数据计数探针
+│  │  ├─ selfcheck_load.js HPA 诊断负载（固定 Checkout Pod 内有界 Node 进程）
+│  │  ├─ guard.py         操作锁与状态记录（deploy/stop/restore/scale 共用）
+│  │  └─ modes/           三种部署模式
+│  │     ├─ __init__.py   模式接口与分发
+│  │     ├─ fixed.py      固定副本
+│  │     ├─ hpa.py        CPU HPA
+│  │     └─ autoscaler.py 容量控制器
+│  ├─ query/           只读视图，不改集群
+│  │  ├─ services.py      服务级快照与窗口指标（query services）
+│  │  ├─ pods.py          某服务的 Pod 明细与逐 Pod 计数（query pods）
+│  │  └─ events.py        事件流查询（events）
+│  ├─ observe/         观测与导出
+│  │  └─ sampler.py       采样循环：指标、Pod 状态、事件归一
+│  └─ load/            压测
+│     ├─ runner.py        阶段执行与压测端记录
+│     ├─ verify.py        订单与业务结果核对
+│     ├─ executor.js      集群内 Node 执行器
+│     └─ plans/           负载计划样例
+└─ services/           平台共享能力层（不 import commands）
+   ├─ settings.py        项目配置唯一解析入口
+   ├─ runtime.py         集群客户端组装与只读会话 Session
+   ├─ manifests.py       清单渲染、资源目录与 namespace 派生
+   ├─ state.py           实时状态与副本控制模式判定
+   ├─ events.py          事件转换与合并规则（B）
+   └─ records.py         记录定位、跨实验检索与收尾汇总（B）
 ```
 
-**四者关系**：`deploy/` 负责部署及其生命周期，`query/` 只读，`observe/` 只读并写记录，`load/` 只产生负载；互不调用内部实现，只使用彼此的公开函数。
+**四组命令关系**：`commands/deploy/` 负责部署及其生命周期，`commands/query/` 只读，`commands/observe/` 只读并写记录，`commands/load/` 只产生负载；互不导入，共享能力一律经 `services/`。
 
 **命令**：
 
@@ -297,9 +308,9 @@ experiments/
 | `lib/storage` | 已实现 | 原子 JSON 写入与严格读取；JSONL 追加/严格读取（B） |
 | `lib/config` | 已实现 | 加载、必填校验、sha256、params/manifest 摘要 |
 | `cli/commands/deploy` | 已实现 | `deploy` / `stop` / `status` / `restore` / `scale` / `status --check` 与三种模式 |
-| `cli/query` | 已实现 | 服务级、Pod 级只读视图与事件流；含 query/observe/load 共用的只读上下文 |
-| `cli/observe` | 已实现 | 前台采样写 cluster/events 记录，收尾导出 summary.json |
-| `cli/load` | 已实现 | 计划驱动的分阶段负载（集群内 Node 执行器），写 load.jsonl 与 load-summary.json |
+| `cli/commands/query` | 已实现 | 服务级、Pod 级只读视图与事件流；只读会话由 `services.runtime.Session` 组装 |
+| `cli/commands/observe` | 已实现 | 前台采样写 cluster/events 记录，收尾导出 summary.json |
+| `cli/commands/load` | 已实现 | 计划驱动的分阶段负载（集群内 Node 执行器），写 load.jsonl 与 load-summary.json |
 | `autoscaler` | 骨架 | 包已按集群内形态建立；决策、循环、适配器、`/status` 待实现 |
 | `experiments` | 骨架 | 入口与 batch/manifest/continuity/analysis 接口已建；实现待补 |
 

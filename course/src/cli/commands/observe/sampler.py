@@ -4,25 +4,28 @@
 Pod 生命周期、控制器决策与异常归一后追加 events.jsonl；SIGINT/SIGTERM
 优雅收尾，结束时导出 summary.json。不设常驻服务；窗口数据缺失记为无效，
 绝不填零。字段字典见 course/docs/tasks/T02_字段字典.md。
+
+事件转换与合并规则归 cli.services.events；记录定位与收尾汇总归
+cli.services.records；本模块只做采样编排。
 """
 from __future__ import annotations
 
-import json
 import signal
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-from pathlib import Path
 
 from lib import metrics
 from lib.kubernetes import KubernetesError, effective_requests, quantity
 from lib.storage import append_jsonl
 
 from cli import output
-from cli.observe import export
-from cli.query.context import DEFAULT_EXECUTOR, Context, load_context, utc_now
+from cli.services import events as event_rules
+from cli.services import records
+from cli.services.runtime import DEFAULT_EXECUTOR, Session, utc_now
+from cli.services.state import pod_ready
 
 COMMAND = "observe"
 STAGE = "cli.observe"
@@ -46,12 +49,7 @@ def log(message: str) -> None:
 
 # ---------------------------------------------------------------------- 采样原语
 
-def _ready(pod: dict) -> bool:
-    return any(condition.get("type") == "Ready" and condition.get("status") == "True"
-               for condition in pod.get("status", {}).get("conditions", []))
-
-
-def _scrape_all(ctx: Context, service: str, pods: list[dict]) -> dict[str, dict]:
+def _scrape_all(session: Session, service: str, pods: list[dict]) -> dict[str, dict]:
     if not pods:
         return {}
 
@@ -62,7 +60,7 @@ def _scrape_all(ctx: Context, service: str, pods: list[dict]) -> dict[str, dict]
         try:
             if not pod_ip:
                 raise metrics.MetricsError("pod has no IP yet")
-            text = metrics.scrape_pod(ctx.cluster, namespace=ctx.namespace,
+            text = metrics.scrape_pod(session.cluster, namespace=session.namespace,
                                       executor=DEFAULT_EXECUTOR, pod_ip=str(pod_ip),
                                       service=service)
             entry.update(requestsTotal=metrics.request_total(metrics.parse_text(text), service),
@@ -75,12 +73,12 @@ def _scrape_all(ctx: Context, service: str, pods: list[dict]) -> dict[str, dict]
         return dict(pool.map(one, pods))
 
 
-def _budget(ctx: Context) -> dict:
+def _budget(session: Session) -> dict:
     """节点 Allocatable / 已分配 / 余量与配额用量；Pending Pod 及原因。"""
-    nodes = ctx.cluster.nodes()
-    pods = ctx.cluster.get("pods", all_namespaces=True)["items"]
+    nodes = session.cluster.nodes()
+    pods = session.cluster.get("pods", all_namespaces=True)["items"]
     quota = None
-    quotas = ctx.cluster.get("resourcequotas", namespace=ctx.namespace)["items"]
+    quotas = session.cluster.get("resourcequotas", namespace=session.namespace)["items"]
     if quotas:
         hard = quotas[0]["spec"]["hard"]
         used = quotas[0].get("status", {}).get("used", {})
@@ -88,7 +86,7 @@ def _budget(ctx: Context) -> dict:
                  "hard": {key: str(value) for key, value in hard.items()},
                  "used": {key: str(value) for key, value in used.items()}}
     try:
-        usage = metrics.node_usage(ctx.cluster)
+        usage = metrics.node_usage(session.cluster)
     except Exception:
         usage = {}
     rows = []
@@ -126,100 +124,24 @@ def _budget(ctx: Context) -> dict:
     return {"nodes": rows, "quota": quota, "pending": pending}
 
 
-# ---------------------------------------------------------------------- 事件归一辅助
-
-def _pod_lifecycle_transitions(previous: dict[str, dict], current_pods: list[dict],
-                               experiment: str, ts: str, services: list[str]) -> tuple[dict[str, dict], list[dict]]:
-    """对比两次采样得到 就绪 / 终止完成 事件（创建与开始终止由 k8s 事件覆盖）。"""
-    now: dict[str, dict] = {}
-    events: list[dict] = []
-    for pod in current_pods:
-        uid = pod["metadata"]["uid"]
-        name = pod["metadata"]["name"]
-        service = next((s for s in services if name == s or name.startswith(s + "-")), None)
-        ready = _ready(pod)
-        terminating = bool(pod["metadata"].get("deletionTimestamp"))
-        now[uid] = {"pod": name, "ready": ready, "terminating": terminating, "service": service}
-        before = previous.get(uid)
-        if before is None:
-            continue
-        if ready and not before["ready"]:
-            events.append({"record": "events", "category": "podLifecycle", "reason": "Ready",
-                           "ts": ts, "pod": name, "podUid": uid,
-                           **({"service": service} if service else {}),
-                           "message": "pod became Ready", "source": "observe",
-                           "experiment": experiment})
-        if terminating and not before["terminating"]:
-            events.append({"record": "events", "category": "podLifecycle", "reason": "Terminating",
-                           "ts": ts, "pod": name, "podUid": uid,
-                           **({"service": service} if service else {}),
-                           "message": "deletionTimestamp set", "source": "observe",
-                           "experiment": experiment})
-    for uid, before in previous.items():
-        if uid not in now:
-            events.append({"record": "events", "category": "podLifecycle", "reason": "Terminated",
-                           "ts": ts, "pod": before["pod"], "podUid": uid,
-                           **({"service": before["service"]} if before["service"] else {}),
-                           "message": "pod object removed", "source": "observe",
-                           "experiment": experiment})
-    return now, events
-
-
-# ---------------------------------------------------------------------- 控制器决策日志
-
-def _controller_decisions(ctx: Context, since_iso: str, experiment: str,
-                          seen: set) -> list[dict]:
-    """读取控制器 stdout 的 JSONL 决策行并归一为 events 记录；无控制器时返回空。"""
-    controller = ctx.cluster.get_optional("deployment", ctx.controller, ctx.control_ns)
-    if not controller or not ctx.cluster.workload_pods("deployment", ctx.controller,
-                                                       namespace=ctx.control_ns):
-        return []
-    try:
-        text = ctx.cluster.run(["logs", f"deployment/{ctx.controller}", "-n", ctx.control_ns,
-                                "--since-time", since_iso, "--tail", "500"])
-    except KubernetesError:
-        return []
-    events = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            decision = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(decision, dict):
-            continue
-        key = (decision.get("ts") or decision.get("time"), line[:200])
-        if key in seen:
-            continue
-        seen.add(key)
-        events.append({"record": "events", "category": "decision",
-                       "ts": str(decision.get("ts") or decision.get("time") or utc_now().isoformat()),
-                       "service": decision.get("service"),
-                       "decision": decision, "source": "autoscaler",
-                       "experiment": experiment})
-    return events
-
-
 # ---------------------------------------------------------------------- 主循环
 
 def run(*, experiment: str | None = None, duration: int | None = None) -> int:
-    ctx = load_context()
-    if not ctx.namespace_exists():
-        raise RuntimeError(f"namespace {ctx.namespace} 不存在；先运行 python -B -m cli deploy fixed")
+    session = Session()
+    if not session.namespace_exists():
+        raise RuntimeError(f"namespace {session.namespace} 不存在；先运行 python -B -m cli deploy fixed")
     experiment = experiment or "obs-" + utc_now().strftime("%Y%m%dT%H%M%SZ")
-    records_dir = ctx.experiment_records_dir(experiment)
+    records_dir = session.experiment_records_dir(experiment)
     records_dir.mkdir(parents=True, exist_ok=True)
     cluster_path = records_dir / "cluster.jsonl"
     events_path = records_dir / "events.jsonl"
-    interval = float(ctx.metrics_config["resolutionSeconds"])
+    interval = float(session.metrics_config["resolutionSeconds"])
     stop = _Stop()
     stop.install()
     log(f"observe experiment={experiment} interval={interval:g}s "
         f"duration={duration if duration else 'until SIGINT'} -> {records_dir}")
 
-    deployments = {item["metadata"]["name"]: item for item in ctx.business_deployments()}
+    deployments = {item["metadata"]["name"]: item for item in session.business_deployments()}
     services = sorted(deployments)
     previous_counters: dict[str, dict[str, dict]] = {}
     previous_replicas: dict[str, int] = {}
@@ -240,19 +162,20 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
         last_monotonic = tick_start
 
         try:
-            usage = metrics.pod_usage(ctx.cluster, ctx.namespace)
+            usage = metrics.pod_usage(session.cluster, session.namespace)
             usage_error = None
         except Exception as error:
             usage = {}
             usage_error = str(error)
 
-        all_pods = ctx.cluster.get("pods", namespace=ctx.namespace)["items"]
-        hpas = ctx.cluster.get("hpa", namespace=ctx.namespace)["items"]
-        controller_obj = ctx.cluster.get_optional("deployment", ctx.controller, ctx.control_ns)
+        all_pods = session.cluster.get("pods", namespace=session.namespace)["items"]
+        hpas = session.cluster.get("hpa", namespace=session.namespace)["items"]
+        controller_obj = session.cluster.get_optional("deployment", session.controller,
+                                                      session.control_ns)
         controller_active = bool(controller_obj and controller_obj["spec"].get("replicas", 0))
         service_records = []
         for service in services:
-            deployment = ctx.cluster.get_optional("deployment", service, ctx.namespace)
+            deployment = session.cluster.get_optional("deployment", service, session.namespace)
             if not deployment:
                 continue
             status = deployment.get("status", {})
@@ -262,14 +185,14 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
                              for k, v in selector.items())}
             pods = [pod for pod in all_pods if pod["metadata"]["uid"] in wanted]
             active = [pod for pod in pods if not pod["metadata"].get("deletionTimestamp")]
-            counters = _scrape_all(ctx, service, active) if service in ctx.targets else {}
+            counters = _scrape_all(session, service, active) if service in session.targets else {}
             delta = metrics.counter_delta(previous_counters.get(service, {}), counters)
             previous_counters[service] = counters
             qps_valid = bool(counters) and bool(delta["valid"])
             qps = (float(delta["total"]) / window_seconds) if qps_valid else None
 
             desired = int(deployment["spec"].get("replicas", 1))
-            if service in ctx.targets and service in previous_replicas \
+            if service in session.targets and service in previous_replicas \
                     and previous_replicas[service] != desired:
                 trigger = "unknown"
                 for item in hpas:
@@ -297,31 +220,31 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
                 pod_rows.append({
                     "pod": metadata["name"], "uid": uid,
                     "node": pod.get("spec", {}).get("nodeName"),
-                    "phase": pstatus.get("phase"), "ready": _ready(pod),
+                    "phase": pstatus.get("phase"), "ready": pod_ready(pod),
                     "terminating": bool(metadata.get("deletionTimestamp")),
                     "restarts": sum(int(c.get("restartCount", 0))
                                     for c in pstatus.get("containerStatuses", [])),
                     "requestsTotal": entry.get("requestsTotal"),
-                    "requestsValid": bool(entry.get("valid")) if service in ctx.targets else None,
+                    "requestsValid": bool(entry.get("valid")) if service in session.targets else None,
                     "windowRequests": delta_value,
                     "cpuMilli": pod_usage_entry["cpuMilli"] if pod_usage_entry else None,
                     "memoryMi": pod_usage_entry["memoryMi"] if pod_usage_entry else None,
                     "requestsCpuMilli": float(request["cpu"] * 1000),
                     "requestsMemoryMi": float(request["memory"] / 1024**2),
                 })
-            endpoints_obj = ctx.cluster.get_optional("endpoints", service, ctx.namespace)
+            endpoints_obj = session.cluster.get_optional("endpoints", service, session.namespace)
             endpoints = (sum(len(s.get("addresses", [])) for s in endpoints_obj.get("subsets", []))
                          if endpoints_obj else None)
             used = [usage[p["pod"]] for p in pod_rows if p["pod"] in usage]
-            window_valid = (usage_error is None) and (service not in ctx.targets or qps_valid)
+            window_valid = (usage_error is None) and (service not in session.targets or qps_valid)
             service_records.append({
                 "record": "cluster", "kind": "service", "experiment": experiment, "ts": ts,
                 "mode": None,  # 由下方统一填充
-                "service": service, "target": service in ctx.targets,
+                "service": service, "target": service in session.targets,
                 "window": {"start": window_start, "end": window_end,
                            "seconds": round(window_seconds, 3),
                            "valid": window_valid,
-                           "partial": bool(delta["partial"]) if service in ctx.targets else False,
+                           "partial": bool(delta["partial"]) if service in session.targets else False,
                            "reason": None if window_valid else
                                      ("metrics-server: " + str(usage_error) if usage_error
                                       else "counters invalid")},
@@ -330,7 +253,7 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
                              "ready": status.get("readyReplicas", 0)},
                 "endpoints": endpoints,
                 "qps": {"value": qps, "unit": "requests/s", "valid": qps_valid}
-                       if service in ctx.targets else
+                       if service in session.targets else
                        {"value": None, "unit": "requests/s", "valid": False},
                 "cpu": {"requestsMilli": sum(p["requestsCpuMilli"] for p in pod_rows),
                         "usageMilli": (sum(p["cpuMilli"] for p in pod_rows
@@ -345,12 +268,12 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
                 "pods": pod_rows,
             })
 
-        mode = ctx.live_mode()
+        mode = session.live_mode()
         for record in service_records:
             record["mode"] = mode
             append_jsonl(cluster_path, record)
 
-        budget = _budget(ctx)
+        budget = _budget(session)
         append_jsonl(cluster_path, {"record": "cluster", "kind": "budget",
                                     "experiment": experiment, "ts": ts,
                                     "window": {"start": window_start, "end": window_end,
@@ -360,9 +283,9 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
                                     **budget})
 
         # k8s 事件归一（新业务命名空间 + 控制命名空间）
-        for namespace in (ctx.namespace, ctx.control_ns):
+        for namespace in (session.namespace, session.control_ns):
             try:
-                k8s_events = ctx.cluster.get("events", namespace=namespace)["items"]
+                k8s_events = session.cluster.get("events", namespace=namespace)["items"]
             except KubernetesError:
                 continue
             for event in k8s_events:
@@ -371,8 +294,8 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
                 if key in seen_events:
                     continue
                 seen_events.add(key)
-                normalized = export.normalize_k8s_event(event, services=services,
-                                                        experiment=experiment)
+                normalized = event_rules.normalize_k8s_event(event, services=services,
+                                                             experiment=experiment)
                 if normalized:
                     normalized["namespace"] = namespace
                     append_jsonl(events_path, normalized)
@@ -380,13 +303,15 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
             seen_events = set(list(seen_events)[-10000:])
 
         # Pod 生命周期迁移（就绪 / 终止完成）
-        previous_pods, lifecycle = _pod_lifecycle_transitions(
-            previous_pods, all_pods, experiment, ts, services)
+        previous_pods, lifecycle = event_rules.pod_lifecycle_transitions(
+            previous_pods, all_pods, experiment=experiment, ts=ts, services=services)
         for event in lifecycle:
             append_jsonl(events_path, event)
 
         # 控制器决策日志
-        for event in _controller_decisions(ctx, window_start, experiment, seen_decisions):
+        for event in event_rules.controller_decisions(
+                session.cluster, control_ns=session.control_ns, controller=session.controller,
+                since_iso=window_start, experiment=experiment, seen=seen_decisions):
             append_jsonl(events_path, event)
 
         samples += 1
@@ -398,13 +323,13 @@ def run(*, experiment: str | None = None, duration: int | None = None) -> int:
             log(f"observe: sample overrun {elapsed:.1f}s > {interval:g}s")
         stop.flag.wait(max(0.0, interval - elapsed))
 
-    summary = export.export(records_dir=records_dir)
+    summary = records.summarize(records_dir=records_dir)
     log(f"observe finished: samples={samples} records={records_dir}")
     return output.emit({
         "schemaVersion": output.SCHEMA_VERSION, "command": COMMAND, "ok": True,
         "experiment": experiment, "samples": samples,
         "intervalSeconds": interval,
-        "records": ctx.evidence_rel(records_dir),
-        "evidence": ctx.evidence_rel(records_dir),
+        "records": session.evidence_rel(records_dir),
+        "evidence": session.evidence_rel(records_dir),
         "summary": summary,
     })

@@ -5,14 +5,14 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from lib.kubernetes import KubernetesError
 from lib.storage import iter_jsonl
 
 from cli import output
-from cli.observe.export import normalize_k8s_event, parse_since
-from cli.query.context import Context, load_context, utc_now
+from cli.services.events import normalize_k8s_event, parse_since
+from cli.services.runtime import Session, utc_now
 
 COMMAND = "events"
 STAGE = "cli.query"
@@ -34,7 +34,7 @@ def _service_match(record: dict, service: str) -> bool:
     return pod == service or pod.startswith(service + "-")
 
 
-def collect(ctx: Context, *, since: str | None, service: str | None) -> dict:
+def collect(session: Session, *, since: str | None, service: str | None) -> dict:
     cutoff = None
     if since:
         cutoff = utc_now() - parse_since(since)
@@ -49,17 +49,17 @@ def collect(ctx: Context, *, since: str | None, service: str | None) -> dict:
 
     events: list[dict] = []
     sources: dict[str, object] = {"records": [], "liveNamespaces": []}
-    for path in ctx.recorded_files("events.jsonl"):
+    for path in session.recorded_files("events.jsonl"):
         rows = [row for row in iter_jsonl(path) if keep(row)]
         events.extend(rows)
-        sources["records"].append({"path": ctx.evidence_rel(path), "matched": len(rows)})
+        sources["records"].append({"path": session.evidence_rel(path), "matched": len(rows)})
 
     live_errors: dict[str, str] = {}
-    if ctx.namespace_exists():
-        known = sorted({item["metadata"]["name"] for item in ctx.business_deployments()})
-        for namespace in (ctx.namespace, ctx.control_ns):
+    if session.namespace_exists():
+        known = sorted({item["metadata"]["name"] for item in session.business_deployments()})
+        for namespace in (session.namespace, session.control_ns):
             try:
-                k8s_events = ctx.cluster.get("events", namespace=namespace)["items"]
+                k8s_events = session.cluster.get("events", namespace=namespace)["items"]
             except KubernetesError as error:
                 live_errors[namespace] = str(error)
                 continue
@@ -87,8 +87,8 @@ def collect(ctx: Context, *, since: str | None, service: str | None) -> dict:
 
 
 def run(*, since: str | None = None, service: str | None = None) -> int:
-    ctx = load_context()
-    payload = collect(ctx, since=since, service=service)
+    session = Session()
+    payload = collect(session, since=since, service=service)
     payload["observedAt"] = utc_now().isoformat()
     return output.emit({"schemaVersion": output.SCHEMA_VERSION,
                         "command": COMMAND, "ok": True, **payload})

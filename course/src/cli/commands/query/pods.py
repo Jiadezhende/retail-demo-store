@@ -11,22 +11,18 @@ from concurrent.futures import ThreadPoolExecutor
 from lib import metrics
 
 from cli import output
-from cli.query.context import DEFAULT_EXECUTOR, Context, load_context, utc_now
+from cli.services.runtime import DEFAULT_EXECUTOR, Session, utc_now
+from cli.services.state import pod_ready
 
 COMMAND = "query pods"
 STAGE = "cli.query"
 
 
-def _ready(pod: dict) -> bool:
-    return any(condition.get("type") == "Ready" and condition.get("status") == "True"
-               for condition in pod.get("status", {}).get("conditions", []))
-
-
-def collect(ctx: Context, service: str) -> dict:
-    deployment = ctx.cluster.get_optional("deployment", service, ctx.namespace)
+def collect(session: Session, service: str) -> dict:
+    deployment = session.cluster.get_optional("deployment", service, session.namespace)
     if not deployment:
-        raise LookupError(f"unknown service {service!r}: deployment not found in {ctx.namespace}")
-    pods = ctx.cluster.workload_pods("deployment", service, namespace=ctx.namespace)
+        raise LookupError(f"unknown service {service!r}: deployment not found in {session.namespace}")
+    pods = session.cluster.workload_pods("deployment", service, namespace=session.namespace)
 
     def scrape(pod: dict) -> tuple[str, dict]:
         uid = pod["metadata"]["uid"]
@@ -35,7 +31,7 @@ def collect(ctx: Context, service: str) -> dict:
         try:
             if not pod_ip:
                 raise metrics.MetricsError("pod has no IP yet")
-            text = metrics.scrape_pod(ctx.cluster, namespace=ctx.namespace,
+            text = metrics.scrape_pod(session.cluster, namespace=session.namespace,
                                       executor=DEFAULT_EXECUTOR, pod_ip=str(pod_ip),
                                       service=service)
             entry.update(valid=True, requestsTotal=metrics.request_total(
@@ -48,7 +44,7 @@ def collect(ctx: Context, service: str) -> dict:
         counters = dict(pool.map(scrape, pods)) if pods else {}
 
     try:
-        usage = metrics.pod_usage(ctx.cluster, ctx.namespace)
+        usage = metrics.pod_usage(session.cluster, session.namespace)
     except Exception:
         usage = {}
     items = []
@@ -64,7 +60,7 @@ def collect(ctx: Context, service: str) -> dict:
             "uid": uid,
             "node": pod.get("spec", {}).get("nodeName"),
             "phase": status.get("phase"),
-            "ready": _ready(pod),
+            "ready": pod_ready(pod),
             "terminating": bool(metadata.get("deletionTimestamp")),
             "restarts": restarts,
             "startedAt": status.get("startTime"),
@@ -75,14 +71,14 @@ def collect(ctx: Context, service: str) -> dict:
             "cpuMilli": pod_usage_entry["cpuMilli"] if pod_usage_entry else None,
             "memoryMi": pod_usage_entry["memoryMi"] if pod_usage_entry else None,
         })
-    return {"service": service, "namespace": ctx.namespace, "pods": items,
+    return {"service": service, "namespace": session.namespace, "pods": items,
             "note": "requestsTotal 是 Pod 启动以来业务路由的累计计数；"
                     "窗口 QPS 见 observe 的 cluster 记录。"}
 
 
 def run(*, service: str) -> int:
-    ctx = load_context()
-    payload = collect(ctx, service)
+    session = Session()
+    payload = collect(session, service)
     payload["observedAt"] = utc_now().isoformat()
     return output.emit({"schemaVersion": output.SCHEMA_VERSION,
                         "command": COMMAND, "ok": True, **payload})

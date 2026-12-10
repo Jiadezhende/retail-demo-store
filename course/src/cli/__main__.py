@@ -7,9 +7,9 @@ from pathlib import Path
 
 from cli import output
 from cli.commands.deploy import MODES, deploy, restore, scale, status, stop
-from cli.load import runner as load_runner
-from cli.observe import sampler
-from cli.query import events, pods, services
+from cli.commands.load import runner as load_runner
+from cli.commands.observe import sampler
+from cli.commands.query import events, pods, services
 
 
 def build_parser() -> argparse.ArgumentParser:

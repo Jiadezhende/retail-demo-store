@@ -20,13 +20,14 @@
 | `course/docs/TEAM.md` | A 维护、D 复核 | 涉及分工变更须两人确认 |
 | `course/docs/COLLABORATION.md` | D | 全员可提修改建议 |
 | `course/src/cli/commands/deploy/`（部署、模式、恢复、自检、`scale`） | A | 只经命令行调用，不改内部实现；`scale` 与控制器、`deploy` 不并发 |
-| `course/src/cli/query/`（服务级与 Pod 级只读视图、事件流） | B | 只读，不改集群；T04/T05 与评测层经此取数，不直接调集群 API |
-| `course/src/cli/observe/`（采样、事件归一、导出） | B | 记录字段按 T02 字段字典；前台运行写记录，不设常驻服务 |
-| `course/src/cli/load/`（四阶段压测、压测端记录） | B | 负载档位由 T05 标定给出，脚本不写死；压测位置三组一致 |
+| `course/src/cli/commands/query/`（服务级与 Pod 级只读视图、事件流） | B | 只读，不改集群；T04/T05 与评测层经此取数，不直接调集群 API |
+| `course/src/cli/commands/observe/`（采样、事件归一、导出） | B | 记录字段按 T02 字段字典；前台运行写记录，不设常驻服务 |
+| `course/src/cli/commands/load/`（四阶段压测、压测端记录） | B | 负载档位由 T05 标定给出，脚本不写死；压测位置三组一致 |
 | `course/src/autoscaler/`（core / ports / controller / adapters / api） | C：集群内控制器 | 经 `cli deploy autoscaler` 部署，只改目标副本数；`core`、`ports` 零依赖 |
 | `course/src/experiments/`（batch / manifest / continuity / analysis） | D：编排与统一执行 | 只经 subprocess 调 CLI，不 import `cli` / `autoscaler`，不直连集群或改副本 |
 | `course/src/lib/kubernetes/` | A：共用集群访问 | 不包含容量决策与模式切换流程 |
 | `course/src/cli/services/{settings,runtime,manifests,state}.py` | A：平台共享服务 | 不依赖命令流程，不管理锁或证据目录 |
+| `course/src/cli/services/{events,records}.py` | B：事件规则与记录服务 | 只做转换、定位与汇总；不访问集群、不主动写记录文件（summarize 除外） |
 | `course/src/lib/config/` | A：配置、契约校验与哈希 | 不含业务规则与实验参数 |
 | `course/src/lib/{metrics,storage}/` | B：指标访问与数据读写 | 不反向依赖控制器或脚本 |
 | `course/deploy/`（部署指针、商城 Kustomize 覆盖、锁文件、实验台组件与模式参数） | A | T03 只改伸缩相关字段 |
