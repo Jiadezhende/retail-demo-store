@@ -1,44 +1,47 @@
-"""商城清单渲染与对象目录：K8s YAML 是唯一真源，集合与卷映射从这里派生。"""
+"""从商城渲染清单派生资源目录与摘要；不依赖部署流程。"""
 from __future__ import annotations
-
-import copy
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
-
-from lib.config import load, sha256_file
-
-from . import OWNER, require
-
-if TYPE_CHECKING:
-    from . import Environment
+from lib.config import canonical_json, sha256_file
+from . import require
+from .state import is_business_deployment
 
 
-def documents(text: str) -> list[Mapping]:
-    """解析 kubectl 输出的单 JSON 或多 JSON 对象流。"""
-    decoder = json.JSONDecoder()
-    result: list[Mapping] = []
-    while text.strip():
-        text = text.lstrip()
-        obj, end = decoder.raw_decode(text)
-        result.extend(obj["items"] if obj.get("kind") == "List" else [obj])
-        text = text[end:]
-    return result
-
-
-def render_raw(env: "Environment") -> list[Mapping]:
-    """Kustomize 渲染原始清单；不注入镜像、副本或最终摘要。"""
-    require(sha256_file(env.base_manifest) == env.upstream["manifestSha256"],
+def render_raw(settings, cluster):
+    require(sha256_file(settings.base_manifest) == settings.upstream["manifestSha256"],
             "Upstream manifest digest changed")
-    yaml_text = env.run_logged(["kubectl", "kustomize", str(env.overlay)])
-    output = env.cluster.run(
-        ["create", "--dry-run=client", "--validate=false", "-f", "-", "-o", "json"],
-        stdin=yaml_text,
-    )
-    items = documents(output)
+    items = cluster.render_kustomize(settings.overlay)
     require(items, "Kustomize rendered an empty manifest")
     return items
+
+
+def _normalize_manifest(items: Sequence[Mapping]) -> list[Mapping]:
+    """去掉服务端/客户端默认字段，保留探针、preStop、宽限期等生命周期配置。"""
+    normalized = []
+    for item in items:
+        value = json.loads(json.dumps(item, ensure_ascii=False))
+        value.pop("status", None)
+        metadata = value.get("metadata") or {}
+        for key in ("creationTimestamp", "resourceVersion", "uid", "generation",
+                    "managedFields", "selfLink"):
+            metadata.pop(key, None)
+        annotations = metadata.get("annotations") or {}
+        annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
+        if not annotations and "annotations" in metadata:
+            metadata.pop("annotations")
+        normalized.append(value)
+    normalized.sort(key=lambda item: (
+        str(item.get("kind", "")),
+        str((item.get("metadata") or {}).get("namespace", "")),
+        str((item.get("metadata") or {}).get("name", "")),
+    ))
+    return normalized
+
+
+def manifest_sha256(items: Sequence[Mapping]) -> str:
+    """渲染清单摘要；覆盖渲染后的全部字段。"""
+    return hashlib.sha256(canonical_json(_normalize_manifest(items)).encode("utf-8")).hexdigest()
 
 
 class Catalog:
@@ -56,8 +59,7 @@ class Catalog:
         self.statefulset_count = sum(1 for item in self.workloads if item["kind"] == "statefulset")
         self.business_services = [
             item["name"] for item in self.workloads
-            if item["apiKind"] == "Deployment"
-            and item["labels"].get("app.kubernetes.io/component") == "service"
+            if is_business_deployment({"kind": item["apiKind"], "spec": {"template": {"metadata": {"labels": item["labels"]}}}})
         ]
         require(self.business_services, "No business Deployments found in rendered manifest")
         self.baseline_replicas = {item["name"]: item["replicas"] for item in self.workloads}
@@ -151,50 +153,3 @@ class Catalog:
         require(not missing, "Scaling targets are not business services: " + ", ".join(missing))
 
 
-def render(env: "Environment") -> list[Mapping]:
-    """在原始清单上注入镜像、目标副本、归属标签与配置摘要。"""
-    catalog = env.catalog()
-    catalog.require_targets(env.targets)
-    fixed = env.params("fixed").get("replicas")
-    require(isinstance(fixed, dict), "fixed: replicas must be an object")
-    require(set(fixed) == set(env.targets),
-            "fixed: replicas must list exactly the registered targets")
-    items = copy.deepcopy(catalog.items)
-    settings = {(item["kind"], item["metadata"]["name"]): item.get("data", {})
-                for item in items if item["kind"] in ("ConfigMap", "Secret")}
-    lock = load(env.image_lock_path)
-    image_map = {image["name"]: image["localRef"] for image in lock["images"]}
-    workloads = []
-    for item in items:
-        item["metadata"].setdefault("labels", {}).update(OWNER)
-        if item["kind"] not in ("Deployment", "StatefulSet"):
-            continue
-        dependencies = []
-        for container in item["spec"]["template"]["spec"]["containers"]:
-            for ref in container.get("envFrom", []):
-                for field, kind in (("configMapRef", "ConfigMap"), ("secretRef", "Secret")):
-                    if field in ref:
-                        key = (kind, ref[field]["name"])
-                        dependencies.append([list(key), settings.get(key, {})])
-        if dependencies:
-            digest = hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode()).hexdigest()
-            item["spec"]["template"]["metadata"].setdefault("annotations", {})[
-                "course.retail/config-sha256"] = digest
-        name = item["metadata"]["name"]
-        if name in env.targets:
-            item["spec"]["replicas"] = int(fixed[name])
-        workloads.append(name)
-        for container in item["spec"]["template"]["spec"]["containers"]:
-            container_name = str(container["name"])
-            require(container_name in image_map,
-                    f"{name}: no images.lock entry for container {container_name}")
-            container["image"] = image_map[container_name]
-            container["imagePullPolicy"] = "Never"
-            resources = container.get("resources", {})
-            require(resources.get("requests", {}).get("cpu") and resources.get("requests", {}).get("memory"),
-                    f"{name}: CPU and memory requests are required")
-    require(set(workloads) == catalog.workload_names, "Rendered workload set changed")
-    require(not any(item["metadata"]["name"] in ("catalog-mysql", "orders-rabbitmq", "catalog-db")
-                    for item in items), "Removed dependencies reappeared")
-    env.save("rendered", items)
-    return items

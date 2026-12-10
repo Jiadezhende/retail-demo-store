@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from lib.kubernetes import quantity
+from cli.services.state import read_control_mode
 
 from .. import Environment, DeploymentError, require
 
@@ -28,20 +29,9 @@ def moderegistry():
 
 def live_mode(env: Environment) -> str:
     """以实际 HPA / 控制器 Deployment / Pod 判断当前控制方，不信任状态记录。"""
-    if not env.cluster.get_optional("namespace", env.namespace):
-        return "missing"
-    hpas = env.cluster.get("hpa", namespace=env.namespace)["items"]
-    controller = env.cluster.get_optional("deployment", env.controller, env.control_ns)
-    controller_pods = env.cluster.workload_pods("deployment", env.controller, namespace=env.control_ns) if controller else []
-    controller_active = bool(controller_pods) or bool(controller and controller["spec"].get("replicas", 0))
-    targets = set(env.targets)
-    valid_hpa = len(hpas) == len(targets) and {item["spec"]["scaleTargetRef"]["name"] for item in hpas} == targets
-    if controller_active and hpas:
-        return "CONFLICT"
-    if controller_active:
-        return "autoscaler"
-    if hpas:
-        return "hpa" if valid_hpa else "CONFLICT"
+    actual = read_control_mode(env.cluster, env.namespace, env.control_ns, env.controller, env.targets)
+    if actual != "fixed":
+        return actual
     saved = env.state() if env.cluster.get_optional("namespace", env.control_ns) else {}
     if saved.get("phase") in ("restoring", "restore-failed", "switch-failed"):
         return str(saved["phase"])

@@ -40,7 +40,7 @@ experiments/（D，批量评测）
         │
         ▼
 python -m cli（A/B/C，四组子命令）
-├─ deploy/       部署 · 模式 · 恢复 · 自检 · 单服务副本  ──▶ kubectl / docker / kind
+├─ commands/deploy/       部署 · 模式 · 恢复 · 自检 · 单服务副本  ──▶ kubectl / docker / kind
 ├─ query/        服务级与 Pod 级只读视图 · 事件流        ──▶ lib.kubernetes / lib.metrics
 ├─ observe/      采样 · 事件归一 · 导出                  ──▶ lib.metrics / lib.kubernetes
 └─ load/         四阶段压测 · 压测端记录                 ──▶ HTTP ──▶ Service
@@ -49,16 +49,29 @@ python -m cli（A/B/C，四组子命令）
 集群内常驻：autoscaler（仅 `deploy autoscaler`），经 lib 的 in-cluster 传输访问 API
 ```
 
+### 分层迁移（第一阶段）
+
+```mermaid
+flowchart TB
+    A["入口 cli.__main__ / output"] --> B["命令 cli.commands：deploy；query/observe/load 暂留旧目录"]
+    B --> C["服务 cli.services：settings / runtime / manifests / state"]
+    C --> D["技术 lib：kubernetes / metrics / config / storage"]
+```
+
+A 维护配置、运行依赖、清单和实时状态服务；事件和记录服务由 B 在观测接入阶段迁入，不预建空壳。部署 Environment 只组合服务并管理证据、锁和操作状态。
+
+settings 是项目配置唯一解析入口，按需读取 index 指向的配置；namespace 等商城声明由 Kustomize 渲染结果派生。实时控制模式与部署恢复/失败阶段分开判断，部署对外行为保持不变。lib.config/storage 在本阶段保留，避免与观测分支修改冲突。
+
 硬约束：
 
 1. `lib` 只用标准库，不 import 任何业务包；换传输或换存储只改这一层。
 2. 集群访问只走 `lib.kubernetes`，指标只走 `lib.metrics`，落盘只走 `lib.storage`，配置与哈希只走 `lib.config`。
-3. `cli.deploy` / `cli.query` / `cli.observe` / `cli.load` 可以依赖 `lib` 与彼此的公开函数；`deploy` 不被 `observe`、`load` 依赖。
+3. 命令流程归 `cli.commands`，共享规则归 `cli.services`；services 不 import commands，命令子包不得互相导入。过渡期 query/observe/load 保留旧位置，待观测分支合入后迁移。
 4. `autoscaler` 的 `core`、`ports` 零依赖；`controller` 只依赖 `ports`/`core`；`adapters` 是 `lib` 进入控制器的唯一入口；`api` 只读控制器快照。
 5. `experiments` 只通过 subprocess 调 `python -m cli ...`，可依赖 `lib` 处理记录与清单，**不得 import `cli.*` 或 `autoscaler`，也不得直接访问集群或改副本**。
 6. 模式是代码接口，参数是数据：CLI 不把参数写进清单，也不把清单写进代码。
 7. 集群调度观测只经 CLI：状态、服务级与 Pod 级查询、事件流、窗口指标都由 `cli` 提供，外部工具不直接调 kubectl 或集群 API 取数。
-8. 测试跟着被测模块走：`test_<模块>.py` 放在被测代码所在包内（如 `cli/deploy/test_manifest.py` 与 `cli/deploy/` 同目录），不设独立 `tests/` 目录；批量入口统一用 `unittest discover`，不维护模块清单（开发时可单独运行某个模块）。测试只做离线断言，不访问集群、不写证据目录。
+8. 测试跟着被测模块走：`test_<模块>.py` 放在被测代码所在包内（如 `cli/commands/deploy/test_manifest.py` 与 `cli/commands/deploy/` 同目录），不设独立 `tests/` 目录；批量入口统一用 `unittest discover`，不维护模块清单（开发时可单独运行某个模块）。测试只做离线断言，不访问集群、不写证据目录。
 
 ## 2. libs
 
@@ -87,7 +100,7 @@ lib/
 cli/
 ├─ __main__.py         命令分发
 ├─ output.py           单 JSON、退出码、证据路径
-├─ deploy/             部署、停止、恢复、状态、单服务副本
+├─ commands/deploy/             部署、停止、恢复、状态、单服务副本
 │  ├─ deploy.py        安装或切换模式（deploy fixed/hpa/autoscaler）
 │  ├─ manifest.py      清单渲染与对象目录（Kustomize → 派生集合/卷/镜像）
 │  ├─ images.py        镜像准备（deploy 内部步骤）
@@ -283,7 +296,7 @@ experiments/
 | `lib/metrics` | 骨架 | 仅 `query` 接口；T01 的 metrics.k8s.io 读取暂经 `lib.kubernetes` 的 raw API |
 | `lib/storage` | 部分实现 | 原子 JSON 写入与严格读取已实现；JSONL/记录格式与字段由 B 维护 |
 | `lib/config` | 已实现 | 加载、必填校验、sha256、params/manifest 摘要 |
-| `cli/deploy` | 已实现 | `deploy` / `stop` / `status` / `restore` / `scale` / `status --check` 与三种模式 |
+| `cli/commands/deploy` | 已实现 | `deploy` / `stop` / `status` / `restore` / `scale` / `status --check` 与三种模式 |
 | `cli/query` | 骨架 | 服务级、Pod 级与事件流接口已建；实现待补 |
 | `cli/observe` | 骨架 | 接口已建；需实现采样与伸缩触发、Pod 生命周期的事件归一 |
 | `cli/load` | 骨架 | 接口已建；需实现阶段执行与压测端记录 |

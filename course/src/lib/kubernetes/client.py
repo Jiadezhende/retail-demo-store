@@ -121,6 +121,19 @@ class Cluster:
             raise KubernetesError(f"kubectl failed ({result.returncode}): {detail}")
         return result.stdout
 
+    def render_kustomize(self, overlay: Path) -> list[Mapping]:
+        """本地渲染并转成 JSON 对象流；不创建或修改集群资源，沿用 trace。"""
+        text = self.run(["kustomize", str(overlay)], timeout=120)
+        output = self.run(["create", "--dry-run=client", "--validate=false",
+                           "-f", "-", "-o", "json"], stdin=text)
+        decoder = json.JSONDecoder()
+        items = []
+        while output.strip():
+            obj, end = decoder.raw_decode(output.lstrip())
+            output = output.lstrip()[end:]
+            items.extend(obj["items"] if obj.get("kind") == "List" else [obj])
+        return items
+
     def get(self, resource: str, name: str | None = None, *, namespace: str | None = None,
             all_namespaces: bool = False, selector: str | None = None) -> dict:
         """读取对象或对象列表；不存在时由 kubectl 报错。"""

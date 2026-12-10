@@ -2,8 +2,8 @@
 import copy
 import unittest
 
-from cli.deploy import DeploymentError, _normalize_manifest, manifest_sha256, mode_name, MODE_ALIASES
-from cli.deploy.manifest import Catalog
+from cli.commands.deploy import DeploymentError, _normalize_manifest, manifest_sha256, mode_name, MODE_ALIASES
+from cli.commands.deploy.manifest import Catalog
 
 
 def workload(kind: str, name: str, component: str, *, replicas: int = 1,
