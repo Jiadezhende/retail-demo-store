@@ -19,9 +19,9 @@ from lib.config import (canonical_json, load, params_sha256, require_keys,
 from lib.kubernetes import Cluster, KubernetesError, quantity
 from lib.storage import write_json_atomic
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-COURSE_ROOT = Path(__file__).resolve().parents[3]
-SRC_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[5]
+COURSE_ROOT = Path(__file__).resolve().parents[4]
+SRC_ROOT = Path(__file__).resolve().parents[3]
 OWNER = {"course.retail/managed-by": "environment"}
 MODE_ALIASES = {
     "fixed": "fixed",
