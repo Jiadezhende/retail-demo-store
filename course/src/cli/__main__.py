@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from cli import output
-from cli.deploy import MODES, deploy, restore, scale, status, stop
+from cli.commands.deploy import MODES, deploy, restore, scale, status, stop
 from cli.load import runner as load_runner
 from cli.observe import sampler
 from cli.query import events, pods, services

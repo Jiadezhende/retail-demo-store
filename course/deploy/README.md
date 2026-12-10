@@ -54,13 +54,13 @@
 }
 ```
 
-- `index.json` 内的路径都相对 `course/deploy/` 解析，`Environment.resolve()` 是唯一解析入口。
+- `index.json` 内的路径都相对 `course/deploy/` 解析，`cli.services.settings.ProjectSettings.resolve()` 是唯一解析入口，部署 Environment 委托调用。
 - `lab/metrics.json` 的 `manifest`、未来 T03 的 `controller.manifest` 同样相对 `course/deploy/`。
 - `cluster.json` 内部的 `workspace`/`kind` 路径是 course 根相对，这是外部集群 skill 的约定，不在本目录改写。
 
 ## 3. 商城对象从哪里来
 
-`kubectl kustomize retail/overlays/local` 的输出就是商城对象全集，`cli.deploy` 从渲染结果派生：
+`kubectl kustomize retail/overlays/local` 的输出就是商城对象全集，`cli.services.manifests` 从渲染结果派生：
 
 | 事实 | 派生来源 |
 | --- | --- |
@@ -111,4 +111,4 @@
 
 ## 7. 生成物
 
-`retail/images.lock.json` 由 `cli.deploy.images.prepare()` 在每次 deploy 时重写，记录 `pullRef`、`imageId`、`localRef`；它不参与手写配置，也不要手工编辑。`local.json` 指向的证据目录（`course/.evidence/retail/`）只存运行证据，不入库。
+`retail/images.lock.json` 由 `cli.commands.deploy.images.prepare()` 在每次 deploy 时重写，记录 `pullRef`、`imageId`、`localRef`；它不参与手写配置，也不要手工编辑。`local.json` 指向的证据目录（`course/.evidence/retail/`）只存运行证据，不入库。

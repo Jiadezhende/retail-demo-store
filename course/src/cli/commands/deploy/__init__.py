@@ -16,12 +16,13 @@ from pathlib import Path
 
 from lib.config import (canonical_json, load, params_sha256, require_keys,
                         require_mapping, sha256_bytes, sha256_file)
-from lib.kubernetes import Cluster, KubernetesError, quantity
+from lib.kubernetes import KubernetesError, quantity
+from cli.services import ServiceError
+from cli.services.settings import ProjectSettings, REPO_ROOT, COURSE_ROOT, SRC_ROOT
+from cli.services.runtime import build_cluster
+from cli.services.manifests import _normalize_manifest, manifest_sha256
 from lib.storage import write_json_atomic
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-COURSE_ROOT = Path(__file__).resolve().parents[3]
-SRC_ROOT = Path(__file__).resolve().parents[2]
 OWNER = {"course.retail/managed-by": "environment"}
 MODE_ALIASES = {
     "fixed": "fixed",
@@ -81,106 +82,35 @@ def mode_name(value: str) -> str:
         raise DeploymentError(f"Unknown mode: {value}") from error
 
 
-def _normalize_manifest(items: Sequence[Mapping]) -> list[Mapping]:
-    """去掉服务端/客户端默认字段，保留探针、preStop、宽限期等生命周期配置。"""
-    normalized = []
-    for item in items:
-        value = json.loads(json.dumps(item, ensure_ascii=False))
-        value.pop("status", None)
-        metadata = value.get("metadata") or {}
-        for key in ("creationTimestamp", "resourceVersion", "uid", "generation",
-                    "managedFields", "selfLink"):
-            metadata.pop(key, None)
-        annotations = metadata.get("annotations") or {}
-        annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
-        if not annotations and "annotations" in metadata:
-            metadata.pop("annotations")
-        normalized.append(value)
-    normalized.sort(key=lambda item: (
-        str(item.get("kind", "")),
-        str((item.get("metadata") or {}).get("namespace", "")),
-        str((item.get("metadata") or {}).get("name", "")),
-    ))
-    return normalized
-
-
-def manifest_sha256(items: Sequence[Mapping]) -> str:
-    """渲染清单摘要；覆盖渲染后的全部字段。"""
-    return sha256_bytes(canonical_json(_normalize_manifest(items)).encode("utf-8"))
-
-
 class Environment:
     """一次命令运行的外部依赖、派生事实与证据目录。"""
 
     def __init__(self, command: str, config_path: Path | None = None) -> None:
         self.command = command
-        self.config_path = (config_path or REPO_ROOT / "course/deploy/index.json").resolve()
-        self.deploy_dir = self.config_path.parent
-        self.config = load(self.config_path)
-        require_keys(self.config, (
-            "clusterConfig", "localConfig", "retail", "lab", "control",
-        ), where=str(self.config_path))
-
-        self.cluster_config_path = self.resolve(self.config["clusterConfig"])
-        self.cluster_config = load(self.cluster_config_path)
-        require_keys(self.cluster_config, (
-            "docker", "cluster", "kind", "images", "nodes", "budget", "workspace", "timeouts",
-        ), where=str(self.cluster_config_path))
-
-        self.local_path = self.resolve(self.config["localConfig"])
-        self.local = load(self.local_path)
-        require_keys(self.local, ("evidenceDir",), where=str(self.local_path))
-        require(isinstance(self.local["evidenceDir"], str), "local.evidenceDir must be a string")
-
-        retail = require_mapping(self.config["retail"], where=str(self.config_path) + ": retail")
-        require_keys(retail, ("base", "overlay", "upstreamLock", "imagesLock"),
-                     where=str(self.config_path) + ": retail")
-        self.base_manifest = self.resolve(retail["base"])
-        self.overlay = self.resolve(retail["overlay"])
-        self.image_lock_path = self.resolve(retail["imagesLock"])
-        self.upstream = load(self.resolve(retail["upstreamLock"]))
-        require_keys(self.upstream, ("tag", "manifestSha256"),
-                     where=str(self.resolve(retail["upstreamLock"])))
-
-        lab = require_mapping(self.config["lab"], where=str(self.config_path) + ": lab")
-        require_keys(lab, ("controlPlane", "metrics"), where=str(self.config_path) + ": lab")
-        self.control_plane_path = self.resolve(lab["controlPlane"])
-        self._control_plane = load(self.control_plane_path)
-        require_keys(self._control_plane, (
-            "controlNamespace", "controlQuotaName", "reservationDeployment",
-            "controllerDeployment", "stateConfigMap", "leaseName", "leaseSeconds",
-            "renewSeconds", "controlRequests", "controller",
-        ), where=str(self.control_plane_path))
-        self.metrics_path = self.resolve(lab["metrics"])
-        self._metrics = load(self.metrics_path)
-        require_keys(self._metrics, (
-            "version", "manifest", "manifestUrl", "manifestSha256", "image",
-            "requests", "resolutionSeconds", "insecureKubeletTls",
-        ), where=str(self.metrics_path))
-
-        control = require_mapping(self.config["control"], where=str(self.config_path) + ": control")
-        require_keys(control, ("targets", "params"), where=str(self.config_path) + ": control")
-        self.targets_path = self.resolve(control["targets"])
-        targets_config = load(self.targets_path)
-        require_keys(targets_config, ("services",), where=str(self.targets_path))
-        services = targets_config["services"]
-        require(isinstance(services, list) and services
-                and all(isinstance(item, str) and item for item in services),
-                "control/targets.json: services must be a non-empty string list")
-        require(len(set(services)) == len(services),
-                "control/targets.json: duplicate services")
-        self._targets = list(services)
-        self._control_params = require_mapping(control["params"],
-                                               where=str(self.config_path) + ": control.params")
-        require_keys(self._control_params, ("fixed", "hpa", "autoscaler"),
-                     where=str(self.config_path) + ": control.params")
+        try:
+            self.settings = ProjectSettings(config_path)
+            self.settings.validate_deployment()
+        except ServiceError as error:
+            raise DeploymentError(str(error)) from error
+        settings = self.settings
+        self.config_path = settings.config_path
+        self.deploy_dir = settings.deploy_dir
+        self.config = settings.index
+        self.cluster_config_path = settings.cluster_config_path
+        self.cluster_config = settings.cluster_config
+        self.local_path, self.local = settings.local_path, settings.local
+        self.base_manifest, self.overlay = settings.base_manifest, settings.overlay
+        self.image_lock_path, self.upstream = settings.image_lock_path, settings.upstream
+        self.control_plane_path, self._control_plane = settings.control_plane_path, settings.control_plane
+        self.metrics_path, self._metrics = settings.metrics_path, settings.metrics_config
+        self.targets_path, self._targets = settings.targets_path, settings.targets
 
         stamp = utc().strftime("%Y%m%dT%H%M%S%fZ")
         slug = command.replace(" ", "-")
         self.evidence = self.resolve(self.local["evidenceDir"]) / f"{stamp}-{slug}"
         self.evidence.mkdir(parents=True)
-        self.context = "kind-" + str(self.cluster_config["cluster"]["name"])
-        self.kubeconfig_path = COURSE_ROOT / str(self.cluster_config["workspace"]["stateDir"]) / "private/kubeconfig"
+        self.context = settings.context
+        self.kubeconfig_path = settings.kubeconfig_path
         self.kind_binary = COURSE_ROOT / str(self.cluster_config["kind"]["binary"])
         self.docker = ["docker", "--context", str(self.cluster_config["docker"]["context"])]
         self.env = dict(os.environ, DOCKER_CONTEXT=str(self.cluster_config["docker"]["context"]))
@@ -188,18 +118,12 @@ class Environment:
         self._log_lock = threading.Lock()
         self._lease = None
         self._catalog = None
-        self.cluster = Cluster(
-            kubeconfig=self.kubeconfig_path,
-            context=self.context,
-            request_timeout_seconds=30,
-            operation_timeout_seconds=float(self.cluster_config["timeouts"].get("readySeconds", 90)),
-            trace=self._trace,
-        )
+        self.cluster = build_cluster(settings, trace=self._trace)
 
     # ------------------------------------------------------------------ 基本属性
     def resolve(self, path: object) -> Path:
         """解析相对 index.json 的路径。"""
-        return (self.deploy_dir / str(path)).resolve()
+        return self.settings.resolve(path)
 
     @property
     def namespace(self) -> str:
@@ -231,8 +155,7 @@ class Environment:
 
     def params(self, mode: str) -> Mapping[str, object]:
         name = mode_name(mode)
-        path = self.resolve(self._control_params[name])
-        return load(path)
+        return self.settings.params(name)
 
     def catalog(self):
         """渲染后的商城对象目录；缓存一次，供命令派生集合与卷映射。"""

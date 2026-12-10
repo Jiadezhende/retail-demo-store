@@ -1,8 +1,8 @@
 """模式参数与清单渲染的离线测试；不访问集群。"""
 import unittest
 
-from cli.deploy import DeploymentError
-from cli.deploy.modes import autoscaler, fixed, hpa, reservation_replicas
+from cli.commands.deploy import DeploymentError
+from cli.commands.deploy.modes import autoscaler, fixed, hpa, reservation_replicas
 
 
 class FakeEnvironment:

@@ -1,8 +1,8 @@
 """验收检查注册表的离线测试；不访问集群。"""
 import unittest
 
-from cli.deploy import DeploymentError
-from cli.deploy import selfcheck
+from cli.commands.deploy import DeploymentError
+from cli.commands.deploy import selfcheck
 
 
 class AcceptanceRegistryTest(unittest.TestCase):

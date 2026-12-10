@@ -240,7 +240,7 @@ def verify(env: Environment) -> dict:
                 and status_obj.get("readyReplicas", 0) == desired, "Workload has not converged: " + name)
     require(len(active) == desired_total, "Unexpected active Pods")
     if mode == "hpa":
-        import cli.deploy.modes.hpa as hpa_mode
+        import cli.commands.deploy.modes.hpa as hpa_mode
         expected_hpas = {item["metadata"]["name"]: item["spec"] for item in hpa_mode.objects(env)}
         for item in hpas:
             require(item["metadata"].get("labels", {}).get("course.retail/managed-by") == "environment",
@@ -260,7 +260,7 @@ def verify(env: Environment) -> dict:
 
 def _mode_objects(env: Environment, mode: str) -> list[Mapping]:
     if mode == "hpa":
-        import cli.deploy.modes.hpa as hpa_mode
+        import cli.commands.deploy.modes.hpa as hpa_mode
         return list(hpa_mode.objects(env))
     if mode == "autoscaler":
         config = env.control_plane.get("controller")
