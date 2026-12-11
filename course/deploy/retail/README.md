@@ -30,6 +30,8 @@
 
 `resources.yaml` 与 `lifecycle.yaml` 是预留调参槽位：业务资源规格和探针/preStop/宽限期需要改时再创建并加入 `kustomization.yaml` 的 `patches`；不提交空 patch 文件。
 
+部署镜像与 Metrics Server 通过共用单平台归档入口导入 kind；Docker API/CLI 前提和存储切换排错沿上面的 kind-cluster skill 查询。每次镜像准备记录 `image-transport*.json`；命令日志保留拉取失败与超时部分输出。既有镜像仅在所有目标工作节点标签和锁定 image ID 均匹配时跳过导入。
+
 ## 环境清单
 
 以下信息是实际环境的唯一入口，不在文档抄写数值：
