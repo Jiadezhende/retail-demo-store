@@ -1,7 +1,8 @@
 """事件转换与合并规则：k8s 事件 / Pod 状态迁移 / 控制器日志 → events 记录。
 
-只做转换与归一：不主动访问集群、不写记录文件；采样侧（observe）与查询侧
-（query events）共用同一口径。字段字典见 course/docs/tasks/T02_字段字典.md。
+只做纯转换与归一：不访问集群、不写记录文件；日志抓取等集群访问由调用方
+（observe）完成，文本交给本层解析。采样侧与查询侧共用同一口径。
+字段字典见 course/docs/tasks/T02_字段字典.md。
 """
 from __future__ import annotations
 
@@ -10,26 +11,26 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 
-from lib.kubernetes import KubernetesError
-
 from .state import pod_ready
 
 # k8s Event reason → events 记录类别；不在表内的 reason 只保留 Warning 异常类。
+# 集合与字段字典对齐：podLifecycle reason ∈ Scheduled/Created/Started/Ready/
+# Terminating(Killing)/Terminated。
 _POD_LIFECYCLE = {
     "Scheduled": "created",       # 调度成功视为创建起点
     "Created": "created",
     "Started": "ready-ish",       # 容器启动；就绪以 Pod 条件为准（采样侧记录）
-    "Pulled": "created",
     "Killing": "terminating",
 }
 _ABNORMALITY = {
-    "FailedScheduling", "Failed", "BackOff", "Unhealthy", "OOMKilled",
+    "FailedScheduling", "Failed", "BackOff", "Unhealthy", "OOMKilling",
     "Evicted", "FailedMount", "FailedCreatePodSandBox", "CrashLoopBackOff",
     "ImagePullBackOff", "ErrImagePull", "ProbeWarning", "FailedKillPod",
 }
 _SCALING = {"SuccessfulRescale"}
 
 _SINCE = re.compile(r"^(\d+)([smh])$")
+_HPA_NEW_SIZE = re.compile(r"New size:\s*(\d+)")
 
 
 def parse_since(value: str) -> timedelta:
@@ -64,18 +65,19 @@ def normalize_k8s_event(
     event: Mapping[str, object],
     *,
     services: Sequence[str],
-    experiment: str | None = None,
 ) -> dict[str, object] | None:
     """把一条 k8s Event 归一为 events 记录；噪音事件返回 None。
 
     类别：scaling / podLifecycle / abnormality；控制器决策不在这里产生
-    （由 controller_decisions 读控制器日志归一）。
+    （由 controller_decisions 解析控制器日志文本归一）。
+    podLifecycle 只保留能归属到业务服务的事件（控制命名空间的 Pod 噪音丢弃）。
     """
     reason = str(event.get("reason", ""))
     involved = event.get("involvedObject") or {}
     kind = str(involved.get("kind", ""))
     name = str(involved.get("name", ""))
     uid = involved.get("uid")
+    message = str(event.get("message", ""))[:500]
     if reason in _SCALING:
         category = "scaling"
     elif kind == "Pod" and reason in _POD_LIFECYCLE:
@@ -91,17 +93,18 @@ def normalize_k8s_event(
         "ts": event_time(event),
         "objectKind": kind,
         "object": name,
-        "message": str(event.get("message", ""))[:500],
+        "message": message,
         "count": event.get("count", 1),
         "source": "kubernetes",
     }
-    if experiment:
-        record["experiment"] = experiment
     if kind == "Pod":
+        service = _service_of(name, services)
+        if category == "podLifecycle" and not service:
+            # 无业务服务归属的 Pod 生命周期（控制命名空间等）是噪音，丢弃
+            return None
         record["pod"] = name
         if uid:
             record["podUid"] = str(uid)
-        service = _service_of(name, services)
         if service:
             record["service"] = service
     elif kind in ("Deployment", "HorizontalPodAutoscaler"):
@@ -111,6 +114,12 @@ def normalize_k8s_event(
         if kind == "HorizontalPodAutoscaler":
             # SuccessfulRescale 消息形如 "New size: 3; reason: cpu resource utilization ..."
             record["hpa"] = name
+            if category == "scaling":
+                match = _HPA_NEW_SIZE.search(message)
+                record["from"] = None          # k8s 事件只含新副本数，旧值不可知
+                record["to"] = int(match.group(1)) if match else None
+                record["trigger"] = "hpa"
+                record["result"] = "observed"
     return record
 
 
@@ -118,7 +127,6 @@ def pod_lifecycle_transitions(
     previous: dict[str, dict],
     current_pods: list[dict],
     *,
-    experiment: str,
     ts: str,
     services: Sequence[str],
 ) -> tuple[dict[str, dict], list[dict]]:
@@ -140,42 +148,26 @@ def pod_lifecycle_transitions(
             events.append({"record": "events", "category": "podLifecycle", "reason": "Ready",
                            "ts": ts, "pod": name, "podUid": uid,
                            **({"service": service} if service else {}),
-                           "message": "pod became Ready", "source": "observe",
-                           "experiment": experiment})
+                           "message": "pod became Ready", "source": "observe"})
         if terminating and not before["terminating"]:
             events.append({"record": "events", "category": "podLifecycle", "reason": "Terminating",
                            "ts": ts, "pod": name, "podUid": uid,
                            **({"service": service} if service else {}),
-                           "message": "deletionTimestamp set", "source": "observe",
-                           "experiment": experiment})
+                           "message": "deletionTimestamp set", "source": "observe"})
     for uid, before in previous.items():
         if uid not in now:
             events.append({"record": "events", "category": "podLifecycle", "reason": "Terminated",
                            "ts": ts, "pod": before["pod"], "podUid": uid,
                            **({"service": before["service"]} if before["service"] else {}),
-                           "message": "pod object removed", "source": "observe",
-                           "experiment": experiment})
+                           "message": "pod object removed", "source": "observe"})
     return now, events
 
 
-def controller_decisions(
-    cluster,
-    *,
-    control_ns: str,
-    controller: str,
-    since_iso: str,
-    experiment: str,
-    seen: set,
-) -> list[dict]:
-    """读取控制器 stdout 的 JSONL 决策行并归一为 events 记录；无控制器时返回空。"""
-    obj = cluster.get_optional("deployment", controller, control_ns)
-    if not obj or not cluster.workload_pods("deployment", controller, namespace=control_ns):
-        return []
-    try:
-        text = cluster.run(["logs", f"deployment/{controller}", "-n", control_ns,
-                            "--since-time", since_iso, "--tail", "500"])
-    except KubernetesError:
-        return []
+def controller_decisions(text: str, *, seen: set) -> list[dict]:
+    """把控制器日志文本（JSONL 决策行）归一为 events 记录；纯转换，不访问集群。
+
+    seen 为调用方持有的去重集合（跨窗口复用）。
+    """
     events = []
     for line in text.splitlines():
         line = line.strip()
@@ -195,6 +187,5 @@ def controller_decisions(
                        "ts": str(decision.get("ts") or decision.get("time")
                                  or datetime.now(timezone.utc).isoformat()),
                        "service": decision.get("service"),
-                       "decision": decision, "source": "autoscaler",
-                       "experiment": experiment})
+                       "decision": decision, "source": "autoscaler"})
     return events

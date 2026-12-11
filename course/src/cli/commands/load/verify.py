@@ -1,8 +1,9 @@
 """压测结果核对：只使用压测端记录（load.jsonl），不查集群、不反推集群状态。
 
-核对不变量：issued == 五类结果之和；completed == issued；
-unissued == max(0, round(targetArrivals) - issued) 的偏差在取整误差内；
-阶段标记覆盖计划窗口。核对失败在结果里列出，不抛异常中断交付。
+核对不变量：issued == 五类结果之和；completed == success+http4xx+http5xx
+（收到响应的流程数，不含 timeout/connectError）；unissued == max(0,
+round(targetArrivals) - issued) 的偏差在取整误差内；阶段标记覆盖计划窗口。
+核对失败在结果里列出，不抛异常中断交付。
 """
 from __future__ import annotations
 
@@ -35,10 +36,13 @@ def verify_records(*, records_dir: Path) -> Mapping[str, object]:
         issued = int(row.get("issued", 0))
         completed = int(row.get("completed", 0))
         classified = sum(int(results.get(key, 0)) for key in RESULT_KINDS)
+        responded = sum(int(results.get(key, 0))
+                        for key in ("success", "http4xx", "http5xx"))
         if issued != classified:
             problems.append(f"window {index}: issued={issued} != classified={classified}")
-        if completed != issued:
-            problems.append(f"window {index}: completed={completed} != issued={issued}")
+        if completed != responded:
+            problems.append(
+                f"window {index}: completed={completed} != responded={responded}")
         expected_unissued = max(0, round(float(row.get("targetArrivals", 0))) - issued)
         if abs(int(row.get("unissued", 0)) - expected_unissued) > 1:
             problems.append(
@@ -67,5 +71,4 @@ def verify(*, summary: Path) -> Mapping[str, object]:
     summary = Path(summary)
     data = read_json(summary)
     result = verify_records(records_dir=summary.parent)
-    return {"summary": summary.name, "experiment": data.get("experiment")
-            if isinstance(data, dict) else None, **result}
+    return {"summary": summary.name, **result}

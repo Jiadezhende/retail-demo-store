@@ -68,7 +68,13 @@ def build_parser() -> argparse.ArgumentParser:
         dest="query_command", required=True, metavar="<query>"
     )
     services_parser = query_commands.add_parser("services", help="服务级视图")
-    services_parser.set_defaults(handler=lambda args: services.run())
+    services_parser.add_argument(
+        "--records-dir", action="append", type=Path, default=[],
+        help="记录目录；可重复；不给则 window=null（不跨 run 取数）"
+    )
+    services_parser.set_defaults(
+        handler=lambda args: services.run(records_dirs=args.records_dir)
+    )
     pods_parser = query_commands.add_parser("pods", help="某服务的 Pod 明细")
     pods_parser.add_argument("--service", required=True, help="服务名")
     pods_parser.set_defaults(handler=lambda args: pods.run(service=args.service))
@@ -76,16 +82,24 @@ def build_parser() -> argparse.ArgumentParser:
     events_parser = commands.add_parser("events", help="事件流查询")
     events_parser.add_argument("--since", help="时间窗口，例如 10m")
     events_parser.add_argument("--service", help="只查某个服务")
+    events_parser.add_argument(
+        "--records-dir", action="append", type=Path, default=[],
+        help="记录目录；可重复；不给则只看集群实时事件"
+    )
     events_parser.set_defaults(
-        handler=lambda args: events.run(since=args.since, service=args.service)
+        handler=lambda args: events.run(since=args.since, service=args.service,
+                                        records_dirs=args.records_dir)
     )
 
     observe_parser = commands.add_parser("observe", help="前台采样并写记录")
-    observe_parser.add_argument("--experiment", help="实验编号")
-    observe_parser.add_argument("--duration", type=int, help="采样时长（秒）")
+    observe_parser.add_argument(
+        "--records-dir", required=True, type=Path,
+        help="记录目录；调用方显式指定，CLI 不感知实验编号"
+    )
+    observe_parser.add_argument("--duration", type=int, help="采样时长（秒，正整数）")
     observe_parser.set_defaults(
         handler=lambda args: sampler.run(
-            experiment=args.experiment, duration=args.duration
+            records_dir=args.records_dir, duration=args.duration
         )
     )
 
@@ -98,10 +112,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--plan", required=True, type=Path, help="负载计划路径"
     )
     load_run_parser.add_argument(
-        "--experiment", help="实验编号；缺省取计划内 experiment 或自动生成"
+        "--records-dir", required=True, type=Path,
+        help="记录目录；调用方显式指定，CLI 不感知实验编号"
     )
     load_run_parser.set_defaults(
-        handler=lambda args: load_runner.run(plan=args.plan, experiment=args.experiment)
+        handler=lambda args: load_runner.run(plan=args.plan,
+                                             records_dir=args.records_dir)
     )
 
     return parser

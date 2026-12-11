@@ -6,8 +6,6 @@
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-
 from lib import metrics
 
 from cli import output
@@ -23,25 +21,9 @@ def collect(session: Session, service: str) -> dict:
     if not deployment:
         raise LookupError(f"unknown service {service!r}: deployment not found in {session.namespace}")
     pods = session.cluster.workload_pods("deployment", service, namespace=session.namespace)
-
-    def scrape(pod: dict) -> tuple[str, dict]:
-        uid = pod["metadata"]["uid"]
-        pod_ip = (pod.get("status") or {}).get("podIP")
-        entry: dict[str, object] = {"valid": False, "requestsTotal": None, "scrapedAt": None}
-        try:
-            if not pod_ip:
-                raise metrics.MetricsError("pod has no IP yet")
-            text = metrics.scrape_pod(session.cluster, namespace=session.namespace,
-                                      executor=DEFAULT_EXECUTOR, pod_ip=str(pod_ip),
-                                      service=service)
-            entry.update(valid=True, requestsTotal=metrics.request_total(
-                metrics.parse_text(text), service), scrapedAt=utc_now().isoformat())
-        except Exception as error:
-            entry["error"] = str(error)
-        return uid, entry
-
-    with ThreadPoolExecutor(max_workers=max(1, min(8, len(pods)))) as pool:
-        counters = dict(pool.map(scrape, pods)) if pods else {}
+    counters = metrics.scrape_request_totals(
+        session.cluster, namespace=session.namespace,
+        executor=DEFAULT_EXECUTOR, service=service, pods=pods)
 
     try:
         usage = metrics.pod_usage(session.cluster, session.namespace)
@@ -65,8 +47,8 @@ def collect(session: Session, service: str) -> dict:
             "restarts": restarts,
             "startedAt": status.get("startTime"),
             "requestsTotal": counters.get(uid, {}).get("requestsTotal"),
-            "countersValid": bool(counters.get(uid, {}).get("valid")),
-            **({"countersError": counters[uid]["error"]}
+            "requestsValid": bool(counters.get(uid, {}).get("valid")),
+            **({"requestsError": counters[uid]["error"]}
                if counters.get(uid, {}).get("error") else {}),
             "cpuMilli": pod_usage_entry["cpuMilli"] if pod_usage_entry else None,
             "memoryMi": pod_usage_entry["memoryMi"] if pod_usage_entry else None,

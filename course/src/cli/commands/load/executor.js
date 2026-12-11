@@ -207,11 +207,13 @@ async function main() {
       p99: quantile(sorted, 0.99),
     };
   }
+  // completed = 收到响应的流程数（success+http4xx+http5xx），区分「发出」与「完成」；
+  // timeout/connectError 不算 completed。（本口径之前的旧记录 completed 恒等于 issued。）
+  const completed = stats.results.success + stats.results.http4xx + stats.results.http5xx;
   process.stdout.write(JSON.stringify({
     targetArrivals: stats.targetArrivals,
     issued: stats.issued,
-    completed: stats.results.success + stats.results.http4xx + stats.results.http5xx
-      + stats.results.timeout + stats.results.connectError,
+    completed: completed,
     unissued: stats.unissued,
     results: stats.results,
     latencyMs: latency,

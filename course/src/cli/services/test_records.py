@@ -1,4 +1,4 @@
-"""cli.services.records 的离线测试：记录定位、跨实验检索与收尾汇总。"""
+"""cli.services.records 的离线测试：路径展示与收尾汇总。"""
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,32 +8,17 @@ from lib.storage import append_jsonl
 from cli.services import records
 
 
-class LocateTest(unittest.TestCase):
-    def test_experiment_records_dir_shape(self):
-        path = records.experiment_records_dir("E01")
-        self.assertEqual(path.name, "records")
-        self.assertEqual(path.parent.name, "E01")
-        self.assertEqual(path.parent.parent, records.records_root())
-
-    def test_recorded_files_sorted_by_experiment(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for experiment in ("E02", "E01"):
-                directory = root / experiment / "records"
-                directory.mkdir(parents=True)
-                append_jsonl(directory / "events.jsonl", {"record": "events", "ts": "t"})
-            found = records.recorded_files("events.jsonl", root=root)
-            self.assertEqual([path.parent.parent.name for path in found], ["E01", "E02"])
-
-    def test_recorded_files_missing_root(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(records.recorded_files("x.jsonl",
-                                                    root=Path(tmp) / "missing"), [])
-
-    def test_evidence_rel_fallback_outside_repo(self):
+class EvidenceRelTest(unittest.TestCase):
+    def test_fallback_outside_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(records.evidence_rel(Path(tmp) / "a.json"),
                              str(Path(tmp) / "a.json"))
+
+    def test_inside_repo_is_relative(self):
+        from cli.services.settings import REPO_ROOT
+        path = REPO_ROOT / "course" / "src" / "cli" / "services" / "records.py"
+        self.assertEqual(records.evidence_rel(path),
+                         str(Path("course/src/cli/services/records.py")))
 
 
 class SummarizeTest(unittest.TestCase):

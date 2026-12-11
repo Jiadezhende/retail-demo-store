@@ -1,7 +1,8 @@
-"""记录定位与检索：实验记录目录布局、跨实验检索与收尾汇总。
+"""记录服务：单次 run 记录的收尾汇总与路径展示。
 
-记录根目录为 `course/.evidence/experiments/<实验编号>/records/`；本模块只定位、
-读取与汇总记录，不访问集群。字段口径见 course/docs/tasks/T02_字段字典.md。
+边界：CLI 只处理单次 run——记录目录由调用方显式传入；跨 run 的定位、检索
+与归档归 experiments 层，本模块不持有任何实验编号或目录布局知识。
+字段口径见 course/docs/tasks/T02_字段字典.md。
 """
 from __future__ import annotations
 
@@ -10,28 +11,7 @@ from pathlib import Path
 
 from lib.storage import iter_jsonl, write_json_atomic
 
-from .settings import COURSE_ROOT, REPO_ROOT
-
-
-def records_root() -> Path:
-    """全部实验记录的根目录。"""
-    return COURSE_ROOT / ".evidence/experiments"
-
-
-def experiment_records_dir(experiment: str) -> Path:
-    """某次实验的记录目录（不创建）。"""
-    return records_root() / experiment / "records"
-
-
-def recorded_files(name: str, root: Path | None = None) -> list[Path]:
-    """所有实验目录下的某类记录文件（按实验编号排序）。"""
-    base = Path(root) if root is not None else records_root()
-    if not base.is_dir():
-        return []
-    return sorted(
-        (path for path in base.glob(f"*/records/{name}") if path.is_file()),
-        key=lambda path: path.parent.parent.name,
-    )
+from .settings import REPO_ROOT
 
 
 def evidence_rel(path: Path) -> str:

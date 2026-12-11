@@ -66,17 +66,7 @@ class Session:
         return read_control_mode(self.cluster, self.namespace, self.control_ns,
                                  self.controller, self.targets)
 
-    # ------------------------------------------------------------------ 记录定位（records）
-    @property
-    def records_root(self) -> Path:
-        return records.records_root()
-
-    def experiment_records_dir(self, experiment: str) -> Path:
-        return records.experiment_records_dir(experiment)
-
-    def recorded_files(self, name: str) -> list[Path]:
-        return records.recorded_files(name)
-
+    # ------------------------------------------------------------------ 记录展示（records）
     def evidence_rel(self, path: Path) -> str:
         """证据/记录文件的仓库相对路径，用于输出契约。"""
         return records.evidence_rel(path)

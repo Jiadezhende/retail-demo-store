@@ -25,7 +25,8 @@ class ParsePlanTest(unittest.TestCase):
     def test_defaults_and_flat_phase(self):
         plan = runner.parse_plan(_plan())
         self.assertEqual(plan["mix"], {"browse": 70.0, "cart": 20.0, "checkout": 10.0})
-        self.assertEqual(plan["phases"][0]["fromRps"], plan["phases"][0]["toRps"] == 1.0)
+        self.assertEqual(plan["phases"][0]["fromRps"], 1.0)
+        self.assertEqual(plan["phases"][0]["toRps"], 1.0)
 
     def test_rejects_empty_phases(self):
         with self.assertRaises(runner.PlanError):
@@ -69,24 +70,30 @@ class WindowsTest(unittest.TestCase):
 
 
 class VerifyTest(unittest.TestCase):
-    def _window(self, index, issued, results, unissued=0, valid=True, phase="p"):
+    def _window(self, index, issued, results, unissued=0, valid=True, phase="p",
+                completed=None):
+        # completed = 收到响应的流程数（success+http4xx+http5xx），缺省按新口径推导
+        if completed is None:
+            completed = sum(int(results.get(key, 0))
+                            for key in ("success", "http4xx", "http5xx"))
         return {
             "record": "load", "windowIndex": index, "phase": phase,
             "window": {"valid": valid, "reason": None if valid else "x",
                        "start": "t", "end": "t2", "seconds": 15},
             "targetArrivals": issued + unissued,
-            "issued": issued, "completed": issued, "unissued": unissued,
+            "issued": issued, "completed": completed, "unissued": unissued,
             "results": results, "ordersCreated": 1, "latencyMs": {},
         }
 
     def test_consistent_records_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             records = Path(tmp)
-            results = {"success": 8, "http4xx": 1, "http5xx": 1, "timeout": 0, "connectError": 0}
-            append_jsonl(records / "load.jsonl", self._window(0, 10, results))
+            results = {"success": 8, "http4xx": 1, "http5xx": 1, "timeout": 2, "connectError": 0}
+            append_jsonl(records / "load.jsonl", self._window(0, 12, results))
             outcome = verify.verify_records(records_dir=records)
             self.assertTrue(outcome["consistent"])
             self.assertEqual(outcome["totals"]["success"], 8)
+            self.assertEqual(outcome["totals"]["completed"], 10)
             self.assertEqual(outcome["totals"]["ordersCreated"], 1)
 
     def test_mismatch_is_reported(self):
@@ -97,6 +104,16 @@ class VerifyTest(unittest.TestCase):
             outcome = verify.verify_records(records_dir=records)
             self.assertFalse(outcome["consistent"])
             self.assertTrue(any("classified" in p for p in outcome["problems"]))
+
+    def test_completed_mismatch_is_reported(self):
+        """旧口径记录（completed==issued，含 timeout）应被核对出来。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            records = Path(tmp)
+            results = {"success": 8, "http4xx": 1, "http5xx": 1, "timeout": 2, "connectError": 0}
+            append_jsonl(records / "load.jsonl", self._window(0, 12, results, completed=12))
+            outcome = verify.verify_records(records_dir=records)
+            self.assertFalse(outcome["consistent"])
+            self.assertTrue(any("responded" in p for p in outcome["problems"]))
 
     def test_invalid_window_is_listed_not_zeroed(self):
         with tempfile.TemporaryDirectory() as tmp:

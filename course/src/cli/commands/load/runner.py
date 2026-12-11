@@ -1,14 +1,16 @@
-"""`load run --plan <路径>`：前台执行分阶段负载并写压测端记录。
+"""`load run --plan <路径> --records-dir <目录>`：前台执行分阶段负载并写压测端记录。
 
 负载由固定执行器 Pod 内的有界 Node 进程发出（与 T01 诊断负载同一形态，
 三组对照压测位置一致）；每窗口一条 load.jsonl 记录：目标到达率、实际发出率、
 完成量、未发出量、五类结果计数、关键操作 P50/P95/P99、订单创建数与阶段标记。
 本命令不查集群业务状态；窗口失败记为无效并继续，绝不填零。
 
+CLI 只处理单次 run：记录目录由调用方显式传入，本命令不感知实验编号；
+跨 run 的定位与归档归 experiments 层。
+
 计划文件（JSON，样例见 cli/commands/load/plans/smoke.json）：
 {
   "name": "smoke",
-  "experiment": "E01",            // 可选；缺省 load-<UTC>
   "windowSeconds": 15,
   "drainSeconds": 10,              // 可选；窗口收尾等待在飞请求
   "timeoutMs": 8000,
@@ -93,7 +95,6 @@ def parse_plan(data: dict) -> dict:
         raise PlanError("plan.windowSeconds must be positive")
     return {
         "name": str(data.get("name", "load")),
-        "experiment": data.get("experiment"),
         "windowSeconds": float(window),
         "drainSeconds": float(data.get("drainSeconds", 10)),
         "timeoutMs": int(data.get("timeoutMs", 8000)),
@@ -180,7 +181,7 @@ def _executor_target(session: Session, executor: str) -> str:
     raise PlanError(f"unsupported executor: {executor}")
 
 
-def run(*, plan: Path, experiment: str | None = None) -> int:
+def run(*, plan: Path, records_dir: Path) -> int:
     try:
         raw = load_config(Path(plan))
         parsed = parse_plan(raw)
@@ -192,9 +193,8 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
     session = Session()
     if not session.namespace_exists():
         raise RuntimeError(f"namespace {session.namespace} 不存在；先运行 python -B -m cli deploy fixed")
-    experiment = experiment or parsed.get("experiment") or "load-" + utc_now().strftime("%Y%m%dT%H%M%SZ")
     executor = _executor_target(session, DEFAULT_EXECUTOR)
-    records_dir = session.experiment_records_dir(experiment)
+    records_dir = Path(records_dir)
     records_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = records_dir.parent / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -212,8 +212,7 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
 
     endpoints = {"catalog": "http://catalog:80", "carts": "http://carts:80",
                  "ui": "http://ui:80"}
-    log(f"load experiment={experiment} windows={len(plan_windows)} "
-        f"executor={executor} -> {load_path}")
+    log(f"load windows={len(plan_windows)} executor={executor} -> {load_path}")
 
     started = utc_now()
     written = 0
@@ -237,7 +236,7 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
         script = _build_script(params)
         wstart = utc_now()
         record: dict[str, object] = {
-            "record": "load", "experiment": experiment, "windowIndex": index,
+            "record": "load", "windowIndex": index,
             "phase": window["phase"], "phaseStart": first_in_phase,
             "window": {"start": wstart.isoformat(), "end": None,
                        "seconds": window["seconds"], "valid": False,
@@ -268,31 +267,36 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
                 int(result["results"][key])
             issued = int(result["issued"])
             completed = int(result["completed"])
-            if issued != completed or issued + int(result["unissued"]) < 0:
+            responded = sum(int(result["results"][key])
+                            for key in ("success", "http4xx", "http5xx"))
+            classified = sum(int(result["results"][key]) for key in RESULT_KINDS)
+            if completed != responded or issued != classified:
                 raise ValueError("inconsistent executor counters")
+            update = {
+                "window": {**record["window"], "valid": True, "reason": None},
+                "targetArrivals": result["targetArrivals"],
+                "issued": issued,
+                # 分母用实测窗口秒数（含 drain），与记录自洽
+                "issuedRate": round(issued / record["window"]["seconds"], 3),
+                "completed": completed,
+                "unissued": int(result["unissued"]),
+                "results": {key: int(result["results"][key]) for key in RESULT_KINDS},
+                "latencyMs": result["latencyMs"],
+                "ordersCreated": int(result["ordersCreated"]),
+            }
         except Exception as error:
             record["window"]["reason"] = f"bad executor output: {error}"
             append_jsonl(load_path, record)
             written += 1
             continue
-        record.update({
-            "window": {**record["window"], "valid": True, "reason": None},
-            "targetArrivals": result["targetArrivals"],
-            "issued": issued,
-            "issuedRate": round(issued / window["seconds"], 3),
-            "completed": completed,
-            "unissued": int(result["unissued"]),
-            "results": {key: int(result["results"][key]) for key in RESULT_KINDS},
-            "latencyMs": result["latencyMs"],
-            "ordersCreated": int(result["ordersCreated"]),
-        })
+        record.update(update)
         append_jsonl(load_path, record)
         written += 1
 
     finished = utc_now()
     verification = verify_records(records_dir=records_dir)
     summary = {
-        "record": "loadSummary", "experiment": experiment, "plan": parsed["name"],
+        "record": "loadSummary", "plan": parsed["name"],
         "mix": parsed["mix"], "windowSeconds": parsed["windowSeconds"],
         "timeoutMs": parsed["timeoutMs"], "maxConcurrency": parsed["maxConcurrency"],
         "phases": [{"name": p["name"], "durationSeconds": p["durationSeconds"],
@@ -306,7 +310,6 @@ def run(*, plan: Path, experiment: str | None = None) -> int:
     write_json_atomic(records_dir / "load-summary.json", summary)
     return output.emit({
         "schemaVersion": output.SCHEMA_VERSION, "command": COMMAND, "ok": True,
-        "experiment": experiment,
         "records": session.evidence_rel(records_dir),
         "evidence": session.evidence_rel(records_dir),
         "summary": summary,

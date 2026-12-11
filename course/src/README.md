@@ -46,7 +46,7 @@ python -m cli（A/B/C，四组子命令）
 └─ commands/load/    四阶段压测 · 压测端记录                 ──▶ HTTP ──▶ Service
 
 共享服务 cli.services/：settings（配置）、runtime（会话组装）、manifests（清单）、
-state（实时状态）、events（事件规则）、records（记录定位与汇总）
+state（实时状态）、events（事件规则）、records（记录收尾汇总与路径展示）
 共用能力 lib/：kubernetes（集群）、metrics（指标）、storage（记录）、config（配置/哈希）
 集群内常驻：autoscaler（仅 `deploy autoscaler`），经 lib 的 in-cluster 传输访问 API
 ```
@@ -60,7 +60,7 @@ flowchart TB
     C --> D["技术 lib：kubernetes / metrics / config / storage"]
 ```
 
-A 维护配置、运行依赖、清单和实时状态服务；事件和记录服务由 B 在观测接入阶段迁入（events：k8s 事件 / Pod 生命周期 / 控制器决策的归一规则；records：实验记录定位、跨实验检索与收尾汇总）。部署 Environment 只组合服务并管理证据、锁和操作状态；query/observe/load 的只读运行环境由 `services.runtime.Session` 统一组装。
+A 维护配置、运行依赖、清单和实时状态服务；事件和记录服务由 B 在观测接入阶段迁入（events：k8s 事件 / Pod 生命周期 / 控制器决策的归一规则（纯转换，集群访问由 observe 完成）；records：单次 run 记录的收尾汇总与路径展示）。部署 Environment 只组合服务并管理证据、锁和操作状态；query/observe/load 的只读运行环境由 `services.runtime.Session` 统一组装。
 
 settings 是项目配置唯一解析入口，按需读取 index 指向的配置；namespace 等商城声明由 Kustomize overlay 派生（只读命令经 `manifests.overlay_namespace` 轻量读取，部署流程经渲染结果校验）。实时控制模式与部署恢复/失败阶段分开判断，部署对外行为保持不变。
 
@@ -137,7 +137,7 @@ cli/
    ├─ manifests.py       清单渲染、资源目录与 namespace 派生
    ├─ state.py           实时状态与副本控制模式判定
    ├─ events.py          事件转换与合并规则（B）
-   └─ records.py         记录定位、跨实验检索与收尾汇总（B）
+   └─ records.py         单次 run 记录的收尾汇总与路径展示（B）
 ```
 
 **四组命令关系**：`commands/deploy/` 负责部署及其生命周期，`commands/query/` 只读，`commands/observe/` 只读并写记录，`commands/load/` 只产生负载；互不导入，共享能力一律经 `services/`。
@@ -151,11 +151,11 @@ cli/
 | `python -m cli status [--check [--checks a,b]]` | 当前模式、副本、HPA/控制器、控制用量与资源预算表；`--check` 跑破坏性平台验收（默认 8 项） | JSON + evidence + `budget.md` |
 | `python -m cli restore` | 清空已登记卷内业务数据并回到 fixed 模式 | JSON |
 | `python -m cli scale --service <名> --replicas <n>` | 仅 fixed 模式、无控制器时改单个已登记业务服务的副本数；等到就绪并输出触发消息 | JSON + evidence |
-| `python -m cli query services` | 服务级视图：模式、期望/实际/就绪副本、endpoint 数、窗口指标 | JSON |
+| `python -m cli query services [--records-dir <目录>]…` | 服务级视图：模式、期望/实际/就绪副本、endpoint 数、窗口指标（窗口只取自指定记录目录，不给则 null） | JSON |
 | `python -m cli query pods --service <名>` | 该服务的 Pod 明细：UID、节点、状态、就绪、逐 Pod 请求计数 | JSON |
-| `python -m cli events [--since <时段>] [--service <名>]` | 事件流：伸缩触发、Pod 生命周期、控制器决策、异常 | JSON |
-| `python -m cli observe [--duration]` | 前台采样；归一伸缩触发、Pod 生命周期与指标窗口 | `cluster`、`events` |
-| `python -m cli load run --plan` | 前台执行四阶段负载，按计划结束 | `load.jsonl`、`load-summary.json` |
+| `python -m cli events [--since <时段>] [--service <名>] [--records-dir <目录>]…` | 事件流：伸缩触发、Pod 生命周期、控制器决策、异常（不给 `--records-dir` 只看集群实时事件） | JSON |
+| `python -m cli observe --records-dir <目录> [--duration]` | 前台采样；归一伸缩触发、Pod 生命周期与指标窗口 | `cluster`、`events` |
+| `python -m cli load run --plan <路径> --records-dir <目录>` | 前台执行四阶段负载，按计划结束 | `load.jsonl`、`load-summary.json` |
 
 **三种部署模式**：
 
@@ -256,16 +256,16 @@ experiments/
 
 ## 6. 跨包约定：记录与产物
 
-实验产物统一放在 `course/.evidence/experiments/<id>/`：
+边界：CLI 只处理单次 run——`observe` / `load run` 的记录目录由调用方 `--records-dir` 显式指定，记录内不写实验编号；跨 run 的定位、检索与归档归 experiments 层。归档后的实验产物统一放在 `course/.evidence/experiments/<id>/`：
 
 ```text
 <id>/
 ├─ manifest.json        experiments 写
-├─ records/
+├─ records/             即 CLI 单次 run 的 --records-dir 目录，experiments 归档时收入
 │  ├─ load.jsonl        load 写
 │  ├─ cluster.jsonl     observe 写：服务级 + Pod 级 + 窗口指标
 │  └─ events.jsonl      observe 写：伸缩触发、Pod 生命周期、决策、异常
-├─ raw/                 压测原始报告、kubectl dump
+├─ raw/                 压测原始报告、kubectl dump（load 的窗口原始输出写 records 同级 raw/）
 └─ figures/             analysis 写，只留最终图
 ```
 
@@ -294,7 +294,7 @@ experiments/
 - **一种记录只有一个写入者**，字段共用一个字典（T02 维护），谁也不能替别人补记录。
 - 伸缩触发由 `observe` 归一：HPA 看对象状态变化与它发出的事件，`autoscaler` 读决策记录；`scale` 的触发消息写在自己的证据 JSON 里，归档时由 `experiments` 原样并入 `events`（只搬运，不生成内容）。
 - 不做逐请求记录：连续性问题只按窗口与触发时刻归因，不推断单条请求。
-- 共用字段至少带实验编号、UTC 时间戳与服务名，实例事件另带 Pod UID。
+- 共用字段带 UTC 时间戳与服务名，实例事件另带 Pod UID；实验归属由记录所在目录表达（experiments 归档为 `<id>/records/`），记录内不写实验编号。
 - 没有后台常驻服务：`observe` 前台运行期间写文件，`query` / `events` 直接读记录与集群状态。
 
 ## 附录
@@ -332,8 +332,8 @@ python -B -m cli deploy hpa
 python -B -m cli deploy fixed
 python -B -m cli deploy autoscaler
 python -B -m cli stop
-python -B -m cli observe --experiment E01 --duration 300
-python -B -m cli load run --plan plans/smoke.json
+python -B -m cli observe --records-dir ../.evidence/experiments/E01/records --duration 300
+python -B -m cli load run --plan plans/smoke.json --records-dir ../.evidence/experiments/E01/records
 python -B -m experiments run --matrix plans/modes.json
 ```
 

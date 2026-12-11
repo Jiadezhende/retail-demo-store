@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -232,8 +233,15 @@ def request_counter_samples(samples: Sequence[Mapping[str, object]], service: st
 
 
 def request_total(samples: Sequence[Mapping[str, object]], service: str) -> float:
-    """业务请求累计计数（含成功与失败）；无匹配序列时返回 0 仅表示计数器为零。"""
-    return float(sum(float(sample["value"]) for sample in request_counter_samples(samples, service)))
+    """业务请求累计计数（含成功与失败）。
+
+    没有任何匹配的业务计数序列时抛 MetricsError——缺失不等于零流量；
+    计数器真实为零（序列为 0）是合法值，照常返回。
+    """
+    counters = request_counter_samples(samples, service)
+    if not counters:
+        raise MetricsError(f"no business request counter series for {service}")
+    return float(sum(float(sample["value"]) for sample in counters))
 
 
 def scrape_request_totals(
@@ -244,14 +252,15 @@ def scrape_request_totals(
     service: str,
     pods: Sequence[Mapping],
     timeout_seconds: float = 10,
+    max_workers: int = 8,
 ) -> dict[str, dict[str, object]]:
     """逐 Pod 抓取业务请求累计计数；单 Pod 失败只标记该 Pod，不影响其他 Pod。
 
+    query pods 与 observe 共用的唯一抓取实现；并行抓取。
     返回 {uid: {"pod", "requestsTotal", "scrapedAt", "valid", "error"?}}；
     valid=false 时 requestsTotal 为 None，绝不填零。
     """
-    results: dict[str, dict[str, object]] = {}
-    for pod in pods:
+    def one(pod: Mapping) -> tuple[str, dict[str, object]]:
         metadata = pod.get("metadata", {})
         uid = str(metadata.get("uid", ""))
         name = str(metadata.get("name", ""))
@@ -268,8 +277,12 @@ def scrape_request_totals(
             entry["valid"] = True
         except Exception as error:
             entry["error"] = str(error)
-        results[uid] = entry
-    return results
+        return uid, entry
+
+    if not pods:
+        return {}
+    with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(pods)))) as pool:
+        return dict(pool.map(one, pods))
 
 
 def counter_delta(

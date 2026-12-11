@@ -1,4 +1,4 @@
-"""cli.services.events 的离线测试：时段解析、k8s 事件归一与 Pod 生命周期迁移。"""
+"""cli.services.events 的离线测试：时段解析、k8s 事件归一、Pod 生命周期迁移与控制器决策解析。"""
 import unittest
 
 from cli.services import events
@@ -31,6 +31,16 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(record["service"], "catalog")
         self.assertEqual(record["podUid"], "u1")
 
+    def test_pod_lifecycle_without_service_is_dropped(self):
+        """控制命名空间等无业务服务归属的 Pod 生命周期是噪音，丢弃。"""
+        record = events.normalize_k8s_event(
+            _k8s_event("Killing", name="autoscaler-ctrl-1"), services=["catalog"])
+        self.assertIsNone(record)
+
+    def test_pulled_not_in_reason_set(self):
+        record = events.normalize_k8s_event(_k8s_event("Pulled"), services=["catalog"])
+        self.assertIsNone(record)
+
     def test_hpa_rescale_is_scaling(self):
         record = events.normalize_k8s_event(
             _k8s_event("SuccessfulRescale", kind="HorizontalPodAutoscaler",
@@ -39,15 +49,51 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(record["category"], "scaling")
         self.assertEqual(record["service"], "catalog")
 
+    def test_hpa_rescale_carries_from_to_trigger_result(self):
+        record = events.normalize_k8s_event(
+            _k8s_event("SuccessfulRescale", kind="HorizontalPodAutoscaler",
+                       name="catalog-cpu", uid="h1",
+                       message="New size: 3; reason: cpu resource utilization"),
+            services=["catalog"])
+        self.assertIsNone(record["from"])  # k8s 事件只含新副本数，旧值不可知
+        self.assertEqual(record["to"], 3)
+        self.assertEqual(record["trigger"], "hpa")
+        self.assertEqual(record["result"], "observed")
+
     def test_warning_is_abnormality(self):
         record = events.normalize_k8s_event(
             _k8s_event("FailedScheduling", event_type="Warning"), services=["catalog"])
+        self.assertEqual(record["category"], "abnormality")
+
+    def test_oom_reason_matches_k8s_event_name(self):
+        record = events.normalize_k8s_event(
+            _k8s_event("OOMKilling", event_type="Warning"), services=["catalog"])
         self.assertEqual(record["category"], "abnormality")
 
     def test_noise_is_dropped(self):
         record = events.normalize_k8s_event(
             _k8s_event("NodeReady", kind="Node", name="n1", uid="n1"), services=["catalog"])
         self.assertIsNone(record)
+
+
+class ControllerDecisionsTest(unittest.TestCase):
+    def test_parses_json_lines(self):
+        seen: set = set()
+        text = ('{"ts": "t1", "service": "catalog", "desired": 2}\n'
+                'plain log line\n'
+                '{"time": "t2", "service": "carts"}\n')
+        result = events.controller_decisions(text, seen=seen)
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(e["category"] == "decision" for e in result))
+        self.assertEqual(result[0]["service"], "catalog")
+
+    def test_dedupes_across_windows(self):
+        seen: set = set()
+        text = '{"ts": "t1", "service": "catalog"}\n'
+        first = events.controller_decisions(text, seen=seen)
+        second = events.controller_decisions(text, seen=seen)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(second, [])
 
 
 class LifecycleTransitionTest(unittest.TestCase):
@@ -68,7 +114,7 @@ class LifecycleTransitionTest(unittest.TestCase):
                            "service": "carts"}}
         current = [self._pod("u1", "catalog-a", ready=True)]
         _, records = events.pod_lifecycle_transitions(
-            previous, current, experiment="E0", ts="2026-12-08T01:00:00Z",
+            previous, current, ts="2026-12-08T01:00:00Z",
             services=["catalog", "carts"])
         reasons = {(e["podUid"], e["reason"]) for e in records}
         self.assertIn(("u1", "Ready"), reasons)
@@ -76,7 +122,7 @@ class LifecycleTransitionTest(unittest.TestCase):
 
     def test_new_pod_alone_produces_no_observe_event(self):
         _, records = events.pod_lifecycle_transitions(
-            {}, [self._pod("u9", "catalog-c", True)], experiment="E0", ts="t",
+            {}, [self._pod("u9", "catalog-c", True)], ts="t",
             services=["catalog"])
         self.assertEqual(records, [])
 
