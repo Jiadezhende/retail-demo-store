@@ -1,0 +1,14 @@
+{
+  "name": "smoke",
+  "windowSeconds": 15,
+  "drainSeconds": 10,
+  "timeoutMs": 8000,
+  "maxConcurrency": 16,
+  "mix": { "browse": 70, "cart": 20, "checkout": 10 },
+  "phases": [
+    { "name": "baseline", "rps": 0.5, "durationSeconds": 30 },
+    { "name": "step", "rps": 2, "durationSeconds": 30 },
+    { "name": "ramp", "fromRps": 2, "toRps": 4, "durationSeconds": 30 },
+    { "name": "recover", "rps": 0.5, "durationSeconds": 30 }
+  ]
+}

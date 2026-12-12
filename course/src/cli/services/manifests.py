@@ -2,10 +2,27 @@
 from __future__ import annotations
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from lib.config import canonical_json, sha256_file
-from . import require
+from . import ServiceError, require
 from .state import is_business_deployment
+
+
+def overlay_namespace(settings) -> str:
+    """业务 namespace 的轻量派生：读 retail overlay kustomization.yaml 的 namespace 字段。
+
+    与渲染结果同源（Catalog 要求渲染输出恰好一个 namespace），供只读命令免去整树渲染。
+    """
+    kustomization = settings.overlay / "kustomization.yaml"
+    try:
+        text = kustomization.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ServiceError(
+            f"Cannot read overlay kustomization: {kustomization}: {error}") from error
+    match = re.search(r"^namespace:\s*(\S+)\s*$", text, flags=re.M)
+    require(match, f"Overlay kustomization has no namespace field: {kustomization}")
+    return match.group(1)
 
 
 def render_raw(settings, cluster):

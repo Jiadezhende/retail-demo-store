@@ -7,6 +7,12 @@ def is_business_deployment(item) -> bool:
             .get("app.kubernetes.io/component") == "service")
 
 
+def pod_ready(pod) -> bool:
+    """Pod 就绪：任一 Ready 条件为 True。"""
+    return any(condition.get("type") == "Ready" and condition.get("status") == "True"
+               for condition in pod.get("status", {}).get("conditions", []))
+
+
 def business_deployments(cluster, namespace: str) -> list[dict]:
     if not cluster.get_optional("namespace", namespace):
         return []

@@ -3,7 +3,12 @@
 import contextlib
 import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
+
+from lib.config import ConfigError
 
 from cli import output
 from cli.__main__ import main
@@ -24,22 +29,70 @@ class CliContractTest(unittest.TestCase):
                 main(["unknown"])
         self.assertEqual(caught.exception.code, 2)
 
-    def test_unmigrated_commands_emit_not_implemented(self):
+    def test_commands_fail_runtime_without_cluster(self):
+        """无集群环境（配置加载必然失败）时命令以退出码 1 报 runtime 错。
+
+        mock 掉 ProjectSettings 保证离线确定性：不依赖真实 kubeconfig 状态。
+        """
         cases = (
             ("query", "services"),
             ("query", "pods", "--service", "carts"),
             ("events", "--since", "10m"),
-            ("observe", "--duration", "10"),
-            ("load", "run", "--plan", "plans/smoke.json"),
+            ("observe", "--records-dir", "x", "--duration", "10"),
         )
-        for argv in cases:
-            with self.subTest(argv=argv):
-                code, stdout = self.run_cli(*argv)
-                self.assertEqual(code, 2)
-                payload = json.loads(stdout)
-                self.assertEqual(payload["schemaVersion"], 1)
-                self.assertFalse(payload["ok"])
-                self.assertEqual(payload["error"]["code"], "not_implemented")
+        with mock.patch("cli.services.runtime.ProjectSettings",
+                        side_effect=ConfigError("kubeconfig missing (test)")):
+            for argv in cases:
+                with self.subTest(argv=argv):
+                    code, stdout = self.run_cli(*argv)
+                    self.assertEqual(code, 1)
+                    payload = json.loads(stdout)
+                    self.assertEqual(payload["schemaVersion"], 1)
+                    self.assertFalse(payload["ok"])
+                    self.assertEqual(payload["error"]["code"], "runtime")
+
+    def test_events_bad_since_is_usage_error(self):
+        """events --since 10d 稳定返回 exit 2 且不产生副作用（不构造 Session）。"""
+        code, stdout = self.run_cli("events", "--since", "10d")
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "usage")
+
+    def test_observe_non_positive_duration_is_usage_error(self):
+        """observe --duration -1 稳定返回 exit 2，且不创建记录目录。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "records"
+            code, stdout = self.run_cli("observe", "--records-dir", str(target),
+                                        "--duration", "-1")
+            self.assertFalse(target.exists())
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "usage")
+
+    def test_observe_requires_records_dir(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                main(["observe"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_load_run_with_missing_plan_is_usage_error(self):
+        code, stdout = self.run_cli("load", "run", "--plan", "plans/definitely-missing.json",
+                                    "--records-dir", "x")
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+
+    def test_load_run_with_invalid_plan_is_usage_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp) / "bad.json"
+            plan.write_text('{"phases": []}', encoding="utf-8")
+            code, stdout = self.run_cli("load", "run", "--plan", str(plan),
+                                        "--records-dir", str(Path(tmp) / "records"))
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
 
     def test_help_exits_success(self):
         with contextlib.redirect_stdout(io.StringIO()):
