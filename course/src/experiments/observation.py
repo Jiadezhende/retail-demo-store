@@ -1,6 +1,7 @@
 """只读 T02 记录，按真实 UTC 时间区间校验基线与压测覆盖。"""
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -89,18 +90,30 @@ def load_windows(records: Path, written: int) -> list[tuple[datetime, datetime]]
 
 def check_coverage(ticks: list[Sample], targets: set[str],
                    windows: list[tuple[datetime, datetime]], *,
-                   partial_service: str | None = None) -> str | None:
-    """每个负载窗口应与至少一轮有效采样有正交集，不要求边界对齐或发生伸缩。"""
+                   partial_services: Collection[str] = ()) -> str | None:
+    """每个负载窗口应与至少一轮有效采样有正交集，不要求边界对齐或发生伸缩。
+
+    ``partial_services`` 指定允许在指标补齐过渡窗中以 ``valid=false,
+    partial=true`` 参与覆盖的目标（Pod 身份完整、同轮其余目标与预算有效）。
+    原始无效采样保持不变；多窗口实验仍要求压测期间至少一次两个目标都完整
+    的有效采样。
+    """
+    allowed = set(partial_services)
+
+    def covered(tick: Sample) -> bool:
+        if not tick.valid_budget:
+            return False
+        for service in targets:
+            if service in tick.valid_services:
+                continue
+            if service in allowed and service in tick.partial_services:
+                continue
+            return False
+        return True
+
     for index, (start, end) in enumerate(windows):
         overlapping = [tick for tick in ticks if tick.start < end and start < tick.end]
-        if any(tick.valid_budget and targets <= tick.valid_services for tick in overlapping):
-            continue
-        # 仅供独立伸缩场景复核。允许指定服务有 Pod UID 但部分指标缺失，
-        # 不改变原始有效性，预算、另一服务与压测期间的完整采样仍须有效。
-        if partial_service and any(
-            tick.valid_budget and partial_service in tick.partial_services
-            and targets - {partial_service} <= tick.valid_services for tick in overlapping
-        ):
+        if any(covered(tick) for tick in overlapping):
             continue
         missing = []
         if not any(tick.valid_budget for tick in overlapping):
