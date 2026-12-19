@@ -27,6 +27,32 @@ class IntervalTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "UTC"):
                 observation.interval({"window": bounds})
 
+    def test_zero_length_first_tick_is_tolerated(self):
+        """observe 首 tick 在粗时钟粒度下可能 start==end，不能因此拒绝解析。"""
+        start, end = observation.interval({"window": window(0, 0)})
+        self.assertEqual(start, end)
+
+    def test_zero_length_first_tick_does_not_break_baseline(self):
+        """零长首 tick 仍可建立基线；它不提供覆盖证据，但后续正常 tick 不受影响。"""
+        tick = {"start": "2026-01-01T00:00:00+00:00", "end": "2026-01-01T00:00:00+00:00",
+                "valid": False, "partial": False, "reason": "first window: no previous sample"}
+        rows = [{"record": "cluster", "kind": "budget", "window": tick,
+                 "nodes": [], "quota": None, "pending": []}]
+        for name in ("catalog", "carts"):
+            rows.append({
+                "record": "cluster", "kind": "service", "target": True, "service": name,
+                "window": tick, "pods": [{"pod": f"{name}-x", "uid": f"uid-{name}"}],
+                "replicas": {"desired": 1, "actual": 1, "ready": 1}})
+        with tempfile.TemporaryDirectory() as directory:
+            records = Path(directory)
+            (records / "cluster.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            ticks = observation.samples(records)
+        self.assertEqual(len(ticks), 1)
+        self.assertEqual(observation.baseline(ticks), {"catalog", "carts"})
+        self.assertIsNotNone(observation.check_coverage(
+            ticks, {"catalog", "carts"}, [(ticks[0].start, ticks[0].end)]))
+
 
 class ObservationTest(unittest.TestCase):
     def setUp(self):
