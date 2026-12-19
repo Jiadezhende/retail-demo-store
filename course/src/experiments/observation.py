@@ -44,7 +44,11 @@ def interval(row: dict) -> tuple[datetime, datetime]:
     if not isinstance(window, dict):
         raise ValueError("missing window")
     start, end = parse_ts(window.get("start")), parse_ts(window.get("end"))
-    if start is None or end is None or start >= end:
+    if start is None or end is None:
+        raise ValueError(f"invalid UTC interval: {window}")
+    # 观测首轮 tick 在粗时钟粒度下可能是零长度（start == end），它不是覆盖证据，
+    # 但不应让整批采样解析失败；零长区间天然不与其他窗口形成正长度交集。
+    if start > end:
         raise ValueError(f"invalid UTC interval: {window}")
     return start, end
 
@@ -74,7 +78,8 @@ def load_windows(records: Path, written: int) -> list[tuple[datetime, datetime]]
     for row in iter_jsonl(records / "load.jsonl"):
         window = interval(row)
         if (row.get("record") != "load" or row.get("windowIndex") != len(windows)
-                or row["window"].get("valid") is not True):
+                or row["window"].get("valid") is not True
+                or window[0] >= window[1]):
             raise ValueError(f"invalid or out-of-order load window {len(windows)}")
         windows.append(window)
     if not windows or len(windows) != written:
