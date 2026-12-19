@@ -1,0 +1,932 @@
+{
+  "B0": {
+    "manifest": {
+      "experimentId": "E01-B0",
+      "mode": "fixed",
+      "version": "v1.6.3",
+      "imageDigest": "sha256:d479627f0a8aeb37429f8f0c8487e1ea8362982622d1fb79fa2c02199afd1b40",
+      "paramsSha256": "217b67d8f8124455ab18c7c0cd77c88787b49c30df2f038bb13153aa2222c6df",
+      "manifestSha256": "1daf9e2254573230dd63095a91d792e859d29b6817bcdeda6892e0c5104a6d50",
+      "loadLocation": "deployment/checkout"
+    },
+    "load": {
+      "totals": {
+        "success": 4020,
+        "http4xx": 0,
+        "http5xx": 0,
+        "timeout": 0,
+        "connectError": 0,
+        "issued": 4020,
+        "completed": 4020,
+        "unissued": 0,
+        "ordersCreated": 429,
+        "windows": 48,
+        "validWindows": 48
+      },
+      "phases": {
+        "baseline": {
+          "windows": 8,
+          "issued": 120,
+          "issuedRateMean": 1.01,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 20.0,
+              "max": 58
+            },
+            "cart": {
+              "median": 46,
+              "max": 108
+            },
+            "checkout": {
+              "median": 208,
+              "max": 836
+            }
+          }
+        },
+        "step": {
+          "windows": 12,
+          "issued": 1080,
+          "issuedRateMean": 5.95,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 15.0,
+              "max": 38
+            },
+            "cart": {
+              "median": 43.5,
+              "max": 145
+            },
+            "checkout": {
+              "median": 155.5,
+              "max": 214
+            }
+          }
+        },
+        "ramp": {
+          "windows": 16,
+          "issued": 2640,
+          "issuedRateMean": 10.88,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 27.5,
+              "max": 59
+            },
+            "cart": {
+              "median": 54.5,
+              "max": 131
+            },
+            "checkout": {
+              "median": 172.0,
+              "max": 467
+            }
+          }
+        },
+        "recover": {
+          "windows": 12,
+          "issued": 180,
+          "issuedRateMean": 1.02,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 17.5,
+              "max": 39
+            },
+            "cart": {
+              "median": 35.0,
+              "max": 271
+            },
+            "checkout": {
+              "median": 122,
+              "max": 155
+            }
+          }
+        }
+      }
+    },
+    "services": {
+      "catalog": {
+        "replicaChanges": [
+          [
+            "19:00:01",
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "readyMax": 1,
+        "qpsPeak": 45.2,
+        "cpuPeakMilli": 34.3,
+        "memPeakMi": 17.5
+      },
+      "carts": {
+        "replicaChanges": [
+          [
+            "19:00:01",
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "readyMax": 1,
+        "qpsPeak": 24.7,
+        "cpuPeakMilli": 61.3,
+        "memPeakMi": 282.1
+      }
+    },
+    "events": {
+      "count": 0,
+      "categories": {},
+      "scaling": [],
+      "decisionCycles": 0,
+      "conflictCycles": [],
+      "conflictReasons": {},
+      "sampleConflictCycle": null
+    }
+  },
+  "B1": {
+    "manifest": {
+      "experimentId": "E01-B1",
+      "mode": "hpa",
+      "version": "v1.6.3",
+      "imageDigest": "sha256:d479627f0a8aeb37429f8f0c8487e1ea8362982622d1fb79fa2c02199afd1b40",
+      "paramsSha256": "336c6ea22326716c0ad4fb7c2ce4b4cc058785a080bb2f2f96edcf8d547534e4",
+      "manifestSha256": "dd2938363c9c1a102af9b68f7a54ad8010569edf5b442b1cb083b82419a02f03",
+      "loadLocation": "deployment/checkout"
+    },
+    "load": {
+      "totals": {
+        "success": 4020,
+        "http4xx": 0,
+        "http5xx": 0,
+        "timeout": 0,
+        "connectError": 0,
+        "issued": 4020,
+        "completed": 4020,
+        "unissued": 0,
+        "ordersCreated": 444,
+        "windows": 48,
+        "validWindows": 48
+      },
+      "phases": {
+        "baseline": {
+          "windows": 8,
+          "issued": 120,
+          "issuedRateMean": 1.02,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 17.5,
+              "max": 32
+            },
+            "cart": {
+              "median": 40.0,
+              "max": 122
+            },
+            "checkout": {
+              "median": 187.0,
+              "max": 977
+            }
+          }
+        },
+        "step": {
+          "windows": 12,
+          "issued": 1080,
+          "issuedRateMean": 5.95,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 18.0,
+              "max": 45
+            },
+            "cart": {
+              "median": 42.5,
+              "max": 58
+            },
+            "checkout": {
+              "median": 161.0,
+              "max": 318
+            }
+          }
+        },
+        "ramp": {
+          "windows": 16,
+          "issued": 2640,
+          "issuedRateMean": 10.87,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 26.0,
+              "max": 61
+            },
+            "cart": {
+              "median": 51.5,
+              "max": 101
+            },
+            "checkout": {
+              "median": 187.0,
+              "max": 558
+            }
+          }
+        },
+        "recover": {
+          "windows": 12,
+          "issued": 180,
+          "issuedRateMean": 1.02,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 13.0,
+              "max": 19
+            },
+            "cart": {
+              "median": 36,
+              "max": 47
+            },
+            "checkout": {
+              "median": 122,
+              "max": 349
+            }
+          }
+        }
+      }
+    },
+    "services": {
+      "catalog": {
+        "replicaChanges": [
+          [
+            "19:14:10",
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "readyMax": 1,
+        "qpsPeak": 42.9,
+        "cpuPeakMilli": 32.1,
+        "memPeakMi": 17.5
+      },
+      "carts": {
+        "replicaChanges": [
+          [
+            "19:14:10",
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "readyMax": 1,
+        "qpsPeak": 23.3,
+        "cpuPeakMilli": 57.2,
+        "memPeakMi": 285.4
+      }
+    },
+    "events": {
+      "count": 0,
+      "categories": {},
+      "scaling": [],
+      "decisionCycles": 0,
+      "conflictCycles": [],
+      "conflictReasons": {},
+      "sampleConflictCycle": null
+    }
+  },
+  "B2": {
+    "manifest": {
+      "experimentId": "E01-B2",
+      "mode": "autoscaler",
+      "version": "v1.6.3",
+      "imageDigest": "sha256:d479627f0a8aeb37429f8f0c8487e1ea8362982622d1fb79fa2c02199afd1b40",
+      "paramsSha256": "76da0abaf14546fed05e893628fb93d34f1af05ed0f5efe611a85f343994ab60",
+      "manifestSha256": "d40fc0a24a9c81e929e3c80c3f0e5798e2ffa7fddaa4e6f8501929a39e67f7b9",
+      "loadLocation": "deployment/checkout"
+    },
+    "load": {
+      "totals": {
+        "success": 4017,
+        "http4xx": 0,
+        "http5xx": 0,
+        "timeout": 2,
+        "connectError": 1,
+        "issued": 4020,
+        "completed": 4017,
+        "unissued": 0,
+        "ordersCreated": 438,
+        "windows": 48,
+        "validWindows": 48
+      },
+      "phases": {
+        "baseline": {
+          "windows": 8,
+          "issued": 120,
+          "issuedRateMean": 1.01,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 17.5,
+              "max": 48
+            },
+            "cart": {
+              "median": 44,
+              "max": 45
+            },
+            "checkout": {
+              "median": 211.5,
+              "max": 908
+            }
+          }
+        },
+        "step": {
+          "windows": 12,
+          "issued": 1080,
+          "issuedRateMean": 5.95,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 18.5,
+              "max": 153
+            },
+            "cart": {
+              "median": 107.5,
+              "max": 480
+            },
+            "checkout": {
+              "median": 194.0,
+              "max": 805
+            }
+          }
+        },
+        "ramp": {
+          "windows": 16,
+          "issued": 2640,
+          "issuedRateMean": 10.8,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 31.5,
+              "max": 893
+            },
+            "cart": {
+              "median": 78.0,
+              "max": 1260
+            },
+            "checkout": {
+              "median": 204.0,
+              "max": 2603
+            }
+          }
+        },
+        "recover": {
+          "windows": 12,
+          "issued": 180,
+          "issuedRateMean": 1.03,
+          "unissued": 0,
+          "p95": {
+            "browse": {
+              "median": 18.0,
+              "max": 8131
+            },
+            "cart": {
+              "median": 36,
+              "max": 160
+            },
+            "checkout": {
+              "median": 124.0,
+              "max": 371
+            }
+          }
+        }
+      }
+    },
+    "services": {
+      "catalog": {
+        "replicaChanges": [
+          [
+            "20:04:55",
+            [
+              1,
+              1,
+              1
+            ]
+          ],
+          [
+            "20:07:10",
+            [
+              2,
+              2,
+              2
+            ]
+          ],
+          [
+            "20:10:55",
+            [
+              3,
+              3,
+              3
+            ]
+          ],
+          [
+            "20:12:25",
+            [
+              4,
+              4,
+              4
+            ]
+          ],
+          [
+            "20:14:55",
+            [
+              3,
+              3,
+              3
+            ]
+          ],
+          [
+            "20:15:10",
+            [
+              2,
+              2,
+              2
+            ]
+          ],
+          [
+            "20:15:25",
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "readyMax": 4,
+        "qpsPeak": 43.3,
+        "cpuPeakMilli": 35.5,
+        "memPeakMi": 65.6
+      },
+      "carts": {
+        "replicaChanges": [
+          [
+            "20:04:55",
+            [
+              1,
+              1,
+              1
+            ]
+          ],
+          [
+            "20:07:10",
+            [
+              2,
+              2,
+              1
+            ]
+          ],
+          [
+            "20:07:25",
+            [
+              2,
+              2,
+              2
+            ]
+          ],
+          [
+            "20:07:40",
+            [
+              3,
+              3,
+              2
+            ]
+          ],
+          [
+            "20:07:55",
+            [
+              3,
+              3,
+              3
+            ]
+          ],
+          [
+            "20:09:10",
+            [
+              2,
+              2,
+              2
+            ]
+          ],
+          [
+            "20:11:10",
+            [
+              3,
+              3,
+              2
+            ]
+          ],
+          [
+            "20:11:25",
+            [
+              3,
+              3,
+              3
+            ]
+          ],
+          [
+            "20:12:10",
+            [
+              2,
+              2,
+              2
+            ]
+          ],
+          [
+            "20:14:55",
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "readyMax": 3,
+        "qpsPeak": 20.9,
+        "cpuPeakMilli": 726.7,
+        "memPeakMi": 781.6
+      }
+    },
+    "events": {
+      "count": 149,
+      "categories": {
+        "decision/autoscaler": 98,
+        "scaling/observe": 12,
+        "podLifecycle/kubernetes": 24,
+        "abnormality/kubernetes": 3,
+        "podLifecycle/observe": 12
+      },
+      "scaling": [
+        [
+          "20:07:25",
+          "carts",
+          1,
+          2,
+          "autoscaler"
+        ],
+        [
+          "20:07:25",
+          "catalog",
+          1,
+          2,
+          "autoscaler"
+        ],
+        [
+          "20:07:55",
+          "carts",
+          2,
+          3,
+          "autoscaler"
+        ],
+        [
+          "20:09:25",
+          "carts",
+          3,
+          2,
+          "autoscaler"
+        ],
+        [
+          "20:11:10",
+          "catalog",
+          2,
+          3,
+          "autoscaler"
+        ],
+        [
+          "20:11:25",
+          "carts",
+          2,
+          3,
+          "autoscaler"
+        ],
+        [
+          "20:12:25",
+          "carts",
+          3,
+          2,
+          "autoscaler"
+        ],
+        [
+          "20:12:40",
+          "catalog",
+          3,
+          4,
+          "autoscaler"
+        ],
+        [
+          "20:15:10",
+          "carts",
+          2,
+          1,
+          "autoscaler"
+        ],
+        [
+          "20:15:10",
+          "catalog",
+          4,
+          3,
+          "autoscaler"
+        ],
+        [
+          "20:15:25",
+          "catalog",
+          3,
+          2,
+          "autoscaler"
+        ],
+        [
+          "20:15:40",
+          "catalog",
+          2,
+          1,
+          "autoscaler"
+        ]
+      ],
+      "decisionCycles": 49,
+      "conflictCycles": [
+        13,
+        15,
+        29,
+        30,
+        31,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38
+      ],
+      "conflictReasons": {
+        "carts: budget insufficient: 1 replica(s) unmet (quota-memory)": 3,
+        "carts: budget insufficient: 1 replica(s) unmet (node-memory)": 4,
+        "carts: budget insufficient: 2 replica(s) unmet (quota-memory)": 1,
+        "carts: budget insufficient: 2 replica(s) unmet (node-memory)": 3
+      },
+      "sampleConflictCycle": {
+        "cycle": 13,
+        "time": "20:07:48",
+        "conflict": true,
+        "want": {
+          "catalog": 2,
+          "carts": 4
+        },
+        "fair": {
+          "catalog": 2,
+          "carts": 3
+        },
+        "final": {
+          "catalog": 2,
+          "carts": 3
+        },
+        "reasons": [
+          "carts: budget insufficient: 1 replica(s) unmet (quota-memory)"
+        ]
+      }
+    },
+    "continuity": {
+      "service": "carts",
+      "triggerAt": "2026-12-19T20:07:25.489406+00:00",
+      "transitions": [
+        {
+          "triggerAt": "2026-12-19T20:07:25.489406+00:00",
+          "windowIndex": 9,
+          "phase": "step",
+          "windowValid": true,
+          "before": {
+            "windows": 9,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 1,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:07:55.508289+00:00",
+          "windowIndex": 11,
+          "phase": "step",
+          "windowValid": true,
+          "before": {
+            "windows": 1,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 5,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:09:25.537951+00:00",
+          "windowIndex": 17,
+          "phase": "step",
+          "windowValid": true,
+          "before": {
+            "windows": 5,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 7,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:11:25.563326+00:00",
+          "windowIndex": 25,
+          "phase": "ramp",
+          "windowValid": true,
+          "before": {
+            "windows": 7,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 3,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:12:25.573243+00:00",
+          "windowIndex": 29,
+          "phase": "ramp",
+          "windowValid": true,
+          "before": {
+            "windows": 3,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 10,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:15:10.670769+00:00",
+          "windowIndex": 40,
+          "phase": "recover",
+          "windowValid": true,
+          "before": {
+            "windows": 10,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 7,
+            "errorRate": 0.009524,
+            "completionRate": 0.990476,
+            "invalidWindows": 0
+          }
+        }
+      ],
+      "windows": 48
+    },
+    "continuity_catalog": {
+      "service": "catalog",
+      "triggerAt": "2026-12-19T20:07:25.489406+00:00",
+      "transitions": [
+        {
+          "triggerAt": "2026-12-19T20:07:25.489406+00:00",
+          "windowIndex": 9,
+          "phase": "step",
+          "windowValid": true,
+          "before": {
+            "windows": 9,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 14,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:11:10.556394+00:00",
+          "windowIndex": 24,
+          "phase": "ramp",
+          "windowValid": true,
+          "before": {
+            "windows": 14,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 5,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:12:40.576181+00:00",
+          "windowIndex": 30,
+          "phase": "ramp",
+          "windowValid": true,
+          "before": {
+            "windows": 5,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": 9,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:15:10.670769+00:00",
+          "windowIndex": 40,
+          "phase": "recover",
+          "windowValid": true,
+          "before": {
+            "windows": 9,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          },
+          "after": {
+            "windows": null,
+            "errorRate": null,
+            "completionRate": null,
+            "invalidWindows": null
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:15:25.675308+00:00",
+          "windowIndex": 41,
+          "phase": "recover",
+          "windowValid": true,
+          "before": {
+            "windows": null,
+            "errorRate": null,
+            "completionRate": null,
+            "invalidWindows": null
+          },
+          "after": {
+            "windows": null,
+            "errorRate": null,
+            "completionRate": null,
+            "invalidWindows": null
+          }
+        },
+        {
+          "triggerAt": "2026-12-19T20:15:40.672870+00:00",
+          "windowIndex": 42,
+          "phase": "recover",
+          "windowValid": true,
+          "before": {
+            "windows": null,
+            "errorRate": null,
+            "completionRate": null,
+            "invalidWindows": null
+          },
+          "after": {
+            "windows": 5,
+            "errorRate": 0.0,
+            "completionRate": 1.0,
+            "invalidWindows": 0
+          }
+        }
+      ],
+      "windows": 48
+    }
+  }
+}

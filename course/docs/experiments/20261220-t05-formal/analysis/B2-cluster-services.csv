@@ -1,0 +1,6 @@
+service,target,windows,validWindows,qpsCount,qpsMin,qpsMax,qpsMean
+carts,True,50,42,42,0.0,20.912420912421723,7.269843
+catalog,True,50,46,46,0.26666666666666666,43.29004329004497,15.012441
+checkout,False,50,49,0,,,
+orders,False,50,49,0,,,
+ui,False,50,49,0,,,
