@@ -5,9 +5,9 @@
   - `T06-presentation.pptx` / `T06-presentation.pdf`：答辩 PPT（15 页后按组员材料扩为 17 页）+ PDF 备份。
   - `演示脚本.md`：8 分钟节奏、live 演示命令与可见现象、备选方案。
   - `assets/figs/`：**组员材料图**（`a_quota/cluster/cli/handoff/services/autoscaler`=A 图 1–7 选取；`c_cycle/pipeline/waterfill/replay`=C 图 1–4）+ **本组实测图**（`s0_capacity`、`e01_latency/replicas/conflict/failures`）。
-  - `assets/demo-live.json`（演示短计划，仅演示用）、`assets/demo/`：**录屏 `demo-recording.mp4`（7:21 · 1920×1080 · 8 MB）**、封面 `demo-cover.png`、live 实测 `transcript.md` / `demo-summary.json`。
+  - `assets/demo-live.json`（演示短计划，仅演示用）、`assets/demo/`：**录屏 `demo-recording.mp4`（4:53 · 1920×1080 · 6.7 MB · 1.5× 加速，已裁掉开头 1.3 s 桌面画面）**、封面 `demo-cover.png`、live 实测 `transcript.md` / `demo-summary.json`。
 - 说明：A、C 的原始材料在工作区 `ppt制作材料/*.zip`（未入库）；PPT 采用其配图并标注来源（图注/署名：A 资料、C 资料）。
-- 录屏说明：`demo-recording.mp4` 为 2026-12-20 13:40 真实运行（`cli check/status/observe/load run demo-live.json`，全屏演示面板捕获；短计划仅演示，**不是正式 E01 数据**）；章节与两次 live 实测见 `演示脚本.md` 第二、五节。
+- 录屏说明：`demo-recording.mp4` 为 2026-12-20 13:40 真实运行（`cli check/status/observe/load run demo-live.json`，全屏演示面板捕获；短计划仅演示，**不是正式 E01 数据**）；已裁掉开头桌面并做 1.5× 加速（画面内计时为真实耗时）；章节与两次 live 实测见 `演示脚本.md` 第二、五节。
 
 ## 页面结构（17 页）
 
