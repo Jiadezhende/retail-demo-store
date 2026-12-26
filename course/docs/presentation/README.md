@@ -2,7 +2,9 @@
 
 - 版本 / 日期：**v1.6.3**（镜像 `sha256:d479627f…`）/ 2026-12-20；PPT **18 页**（v3：在 v2 改版基础上精确化第 11/14/15 页口径；页序、8:20 节奏与 B 资料补充不变；含 A、C 整理的材料）；讲稿在每页备注，按 8 分钟排练（约 8:20，可略过第 15 页或压缩第 9/10 页）。
 - 本目录：
-  - `T06-presentation-v3.pptx` / `T06-presentation-v3.pdf`：答辩 PPT 定稿（18 页，v3）+ PDF 备份；旧版 v1（17 页）/v2（18 页）已由 v3 取代（git 历史 `933bdb5` / `599d1ef`）。
+  - `T06-presentation-v4.pptx` / `T06-presentation-v4.pdf`：答辩 PPT 精简可读版（**15 页**，v4，适配 **13 分钟含演示**）；保留 v3 第 1–6 页版式，合并原 P8+P9、删除重复的 P12 与偏开发日志的 P17（将缩容建连挂起修复精华并入第 14 页连续性与工程闭环），全面增大字号、精简小字与非必要英文/代码符号。
+  - `逐页讲稿.md`：与 v4 每页备注一致的独立逐页口播讲稿（约 8:10 PPT 讲解 + 4:50 系统演示 = 13:00，含参数、排查根因与校验细节，便于排练与应对 Q&A）。
+  - `T06-presentation-v3.pptx` / `T06-presentation-v3.pdf`：v3 备份（18 页）；旧版 v1（17 页）/v2（18 页）见 git 历史 `933bdb5` / `599d1ef`。
   - **v3 改动（2026-12-20 16:17）**：第 11 页 S0 候选措辞（50/30 不扩容、无对照差异；13/7 冲突不稳定）、第 14 页冲突周期精确为 13、15、29–31、33–38、第 15 页 fairShare 4+2 的节点内存余量解释；并修正第 15 页“（ fairShare”多余空格。页序、8:20 节奏、第 7 页 B 资料与图均不变。
   - `演示脚本.md`：8 分钟节奏、live 演示命令与可见现象、备选方案。
   - `assets/figs/`：**组员材料图**（`a_quota/cluster/cli/handoff/services/autoscaler`=A 图 1–7 选取；`c_cycle/pipeline/waterfill/replay`=C 图 1–4）+ **本组实测图**（`s0_capacity`、`e01_latency/replicas/conflict/failures`）+ **B 资料补充图**（`b_load_plan_vs_issued` 计划 vs 实测 issuedRate、`b_record_flow` 记录流向）。
