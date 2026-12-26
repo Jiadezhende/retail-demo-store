@@ -1,0 +1,95 @@
+{
+  "plan": "demo-live-20261220",
+  "purpose": "live demo only (not formal data)",
+  "windows": {
+    "planned": 26,
+    "written": 26,
+    "valid": 26,
+    "consistent": true
+  },
+  "totals": {
+    "success": 2339,
+    "http4xx": 0,
+    "http5xx": 0,
+    "timeout": 0,
+    "connectError": 1,
+    "issued": 2340,
+    "completed": 2339,
+    "unissued": 0,
+    "ordersCreated": 255
+  },
+  "scalingEvents": [
+    [
+      "20:28:27",
+      "carts",
+      1,
+      2
+    ],
+    [
+      "20:28:27",
+      "catalog",
+      1,
+      2
+    ],
+    [
+      "20:28:42",
+      "carts",
+      2,
+      3
+    ],
+    [
+      "20:29:57",
+      "carts",
+      3,
+      2
+    ],
+    [
+      "20:30:42",
+      "catalog",
+      2,
+      4
+    ],
+    [
+      "20:33:27",
+      "carts",
+      2,
+      1
+    ],
+    [
+      "20:33:27",
+      "catalog",
+      4,
+      3
+    ],
+    [
+      "20:33:42",
+      "catalog",
+      3,
+      2
+    ],
+    [
+      "20:33:57",
+      "catalog",
+      2,
+      1
+    ]
+  ],
+  "decisionEvents": 64,
+  "conflictCycles": [
+    5,
+    6,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "conflictReasons": {
+    "budget insufficient: 1 replica(s) unmet (quota-memory)": 4,
+    "budget insufficient: 1 replica(s) unmet (node-memory)": 3,
+    "budget insufficient: 2 replica(s) unmet (node-memory)": 3
+  }
+}

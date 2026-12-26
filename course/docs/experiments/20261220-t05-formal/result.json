@@ -1,0 +1,53 @@
+{
+  "experimentId": "E01",
+  "date": "2026-12-19/20 UTC",
+  "scope": "formal B0/B1/B2 comparison and B2 continuity observation",
+  "conditions": {
+    "version": "v1.6.3",
+    "imageDigest": "sha256:d479627f0a8aeb37429f8f0c8487e1ea8362982622d1fb79fa2c02199afd1b40",
+    "loadPlan": "cli/commands/load/plans/s0-unified.json",
+    "loadLocation": "deployment/checkout",
+    "frozenPolicy": {"qpsPerPod": {"catalog": 10, "carts": 6}, "tolerance": 0.1,
+                     "scaleUpMaxStep": 2, "scaleDownMaxStep": 1, "stabilizationSeconds": 60,
+                     "minReplicas": 1, "maxReplicas": 4, "cpuTargetUtilization": 0.6,
+                     "hpaCpuUtilization": 60, "hpaTuned": false},
+    "matrix": "course/src/experiments/plans/modes.json"
+  },
+  "crossGroupValidation": {"manifestValidate": "passed for B0, B1, B2", "detectDrift": []},
+  "groups": {
+    "B0": {"mode": "fixed", "windows": "48/48", "issued": 4020, "success": 4020,
+           "timeout": 0, "connectError": 0, "unissued": 0, "ordersCreated": 429,
+           "replicas": "catalog 1/1, carts 1/1 throughout",
+           "rampP95MedianMs": {"browse": 27.5, "cart": 54.5, "checkout": 172}},
+    "B1": {"mode": "hpa", "windows": "48/48", "issued": 4020, "success": 4020,
+           "timeout": 0, "connectError": 0, "unissued": 0, "ordersCreated": 444,
+           "replicas": "catalog 1/1, carts 1/1 throughout; HPA did not scale (peak CPU 32m/57m < 154m target)",
+           "rampP95MedianMs": {"browse": 26, "cart": 51.5, "checkout": 187}},
+    "B2": {"mode": "autoscaler", "windows": "48/48", "issued": 4020, "success": 4017,
+           "timeout": 2, "connectError": 1, "unissued": 0, "ordersCreated": 438,
+           "replicas": "catalog max 4, carts max 3; recover back to 1/1 at 20:15:40Z",
+           "scalingEvents": [
+             ["20:07:25", "catalog", 1, 2], ["20:07:25", "carts", 1, 2],
+             ["20:07:55", "carts", 2, 3], ["20:09:25", "carts", 3, 2],
+             ["20:11:10", "catalog", 2, 3], ["20:11:25", "carts", 2, 3],
+             ["20:12:25", "carts", 3, 2], ["20:12:40", "catalog", 3, 4],
+             ["20:15:10", "carts", 2, 1], ["20:15:10", "catalog", 4, 3],
+             ["20:15:25", "catalog", 3, 2], ["20:15:40", "catalog", 2, 1]],
+           "budgetConflictCycles": [13, 15, 29, 30, 31, 33, 34, 35, 36, 37, 38],
+           "conflictCause": "carts demand 1-2 replicas unmet (quota-memory or node-memory); catalog got 3-4",
+           "rampP95MedianMs": {"browse": 31.5, "cart": 78, "checkout": 204},
+           "continuity": {"carts": "6 transitions; 0 errors except 1/105 after final recover transition (errorRate 0.0095)",
+                          "catalog": "6 transitions; errorRate 0 in all measured windows"}}
+  },
+  "incidents": [
+    {"what": "B2 first two attempts rejected (capture_incomplete): window 42 / window 40 executor kubectl exec timed out after 70s during recover scale-down",
+     "cause": "request to terminating pod hung in TCP connect; req.setTimeout ineffective during connect; executor did not exit; runner 70s timeout",
+     "fix": "commit 60f84cd: per-request total timeout (timeoutMs+100) plus explicit exit after stdout flush",
+     "evidence": "E01/B2/attempt-1 (47/48), E01-b2/B2/attempt-1 (47/48); clean run E01-b2r2"}
+  ],
+  "artifacts": {
+    "records": {"B0": "course/.evidence/experiments/E01/B0/attempt-1", "B1": "course/.evidence/experiments/E01/B1/attempt-1", "B2": "course/.evidence/experiments/E01-b2r2/B2/attempt-1"},
+    "analysis": "course/docs/experiments/20261220-t05-formal/analysis/",
+    "fullSummary": "analysis/E01-summary.json"
+  }
+}

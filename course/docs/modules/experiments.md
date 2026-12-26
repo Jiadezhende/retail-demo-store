@@ -34,7 +34,7 @@ python -B -m experiments run --matrix <矩阵文件> --output-dir <新归档目�
 ## 采集校验
 
 - **负载完整性**　独立核对 `stoppedEarly`、`windowsPlanned`、`windowsWritten`、`verification` 和实际 `load.jsonl`。执行器异常可能留下无效窗口，即使 CLI 报告成功，采集不完整仍返回 `capture_incomplete`。
-- **覆盖范围**　时间戳须含显式时区，按 UTC 半开区间对齐。每个负载窗口须与至少一轮有效采样有正时长交集，该轮同时包含两个目标服务、带 UID 的 Pod 和预算。多窗口实验还须在发压期间至少完成一次完整有效采样。采样边界可以错位，无伸缩事件也可通过。
+- **覆盖范围**　时间戳须含显式时区，按 UTC 半开区间对齐。每个负载窗口须与至少一轮有效采样有正时长交集，该轮同时包含两个目标服务、带 UID 的 Pod 和预算；伸缩后指标补齐期间，目标 Pod 身份完整且 `partial=true`、同轮其余目标与预算有效的过渡窗也可参与覆盖判定。多窗口实验仍须在发压期间至少完成一次两个目标都完整的有效采样。采样边界可以错位，无伸缩事件也可通过。
 
 ## 实验身份与归档
 
@@ -77,7 +77,7 @@ python -B -m experiments continuity --experiment-id E01 --service carts --replic
 python -B -m experiments continuity-scenario --experiment-id T04 --service carts --plan cli/commands/load/plans/smoke.json --records-dir ../.evidence/experiments/T04/records --base-replicas 1 --up-replicas 2 --up-at 35 --down-at 75
 ```
 
-独立场景与矩阵共用采集校验。仅当伸缩目标有完整 Pod UID 且标记 `partial=true`，同轮另一目标和预算有效时，独立场景允许以 `coverage` 返回指标缺失诊断。原始无效采样仍然无效，多窗口实验仍须在发压期间至少有一次完整有效采样。正式 `run` 不适用这条例外。
+独立场景与矩阵共用采集校验。伸缩目标有完整 Pod UID 且标记 `partial=true`、同轮其余目标和预算有效时，允许该过渡窗参与覆盖判定：独立场景只放宽手动触发的目标（并在 `coverage` 返回诊断），正式 `run` 允许任一目标在扩缩容后指标补齐期间为 `partial`。原始无效采样仍然无效，多窗口实验仍须在发压期间至少有一次两个目标都完整的有效采样。
 
 ### 按触发窗口归因
 

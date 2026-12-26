@@ -28,6 +28,14 @@ function classify(status) {
 function request(opts) {
   return new Promise((resolve) => {
     const started = Date.now();
+    let timer = null;
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
     const req = http.request(opts.url, {
       method: opts.method || 'GET',
       headers: opts.headers || {},
@@ -35,9 +43,13 @@ function request(opts) {
     }, (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
-      res.on('end', () => resolve({ ok: true, status: res.statusCode, body, headers: res.headers, ms: Date.now() - started }));
+      res.on('end', () => finish({ ok: true, status: res.statusCode, body, headers: res.headers, ms: Date.now() - started }));
     });
-    req.on('error', (e) => resolve({ ok: false, error: e.message, ms: Date.now() - started }));
+    // req.setTimeout 只在 socket 已连接后生效；缩容时连向正在终止的 Pod IP，
+    // TCP connect 可能一直挂起。总时限覆盖连接阶段，确保请求在 timeoutMs 后
+    // 结束、销毁 socket，不让残留句柄拖住 Node 进程（kubectl exec 等进程退出）。
+    timer = setTimeout(() => { if (!done) req.destroy(new Error('timeout')); }, P.timeoutMs + 100);
+    req.on('error', (e) => finish({ ok: false, error: e.message, ms: Date.now() - started }));
     req.setTimeout(P.timeoutMs, () => req.destroy(new Error('timeout')));
     if (opts.body) req.write(opts.body);
     req.end();
@@ -210,7 +222,7 @@ async function main() {
   // completed = 收到响应的流程数（success+http4xx+http5xx），区分「发出」与「完成」；
   // timeout/connectError 不算 completed。（本口径之前的旧记录 completed 恒等于 issued。）
   const completed = stats.results.success + stats.results.http4xx + stats.results.http5xx;
-  process.stdout.write(JSON.stringify({
+  const text = JSON.stringify({
     targetArrivals: stats.targetArrivals,
     issued: stats.issued,
     completed: completed,
@@ -218,7 +230,9 @@ async function main() {
     results: stats.results,
     latencyMs: latency,
     ordersCreated: stats.ordersCreated,
-  }) + '\n');
+  }) + '\n';
+  // 显式在输出刷新后退出：极端情况下残留句柄不应拖住 kubectl exec 直到 70s 超时。
+  process.stdout.write(text, () => process.exit(0));
 }
 
 main().catch((e) => { console.error('EXECUTOR_FATAL ' + (e && e.message)); process.exit(2); });

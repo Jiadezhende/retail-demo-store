@@ -1,0 +1,74 @@
+{
+  "experimentId": "S0-1219",
+  "scope": "S0 capacity reference and planning parameters; not strategy-effect evidence",
+  "environment": {
+    "date": "2026-12-19/20",
+    "gitBase": "7018e9e (probe A/B) -> 9bcdeb6 (probe C), plus observation tolerance commit",
+    "mode": "fixed",
+    "replicas": {"catalog": 1, "carts": 1},
+    "version": "v1.6.3",
+    "imageDigest": "sha256:d479627f0a8aeb37429f8f0c8487e1ea8362982622d1fb79fa2c02199afd1b40",
+    "loadMix": {"browse": 70, "cart": 20, "checkout": 10},
+    "windowSeconds": 15,
+    "maxConcurrency": 64
+  },
+  "measured": {
+    "healthyRange": {
+      "totalRps": "<=24",
+      "p95Ms": {"browse": "13-58", "cart": "44-108", "checkout": "180-472"},
+      "qpsPerPod": {"catalog": "60-70", "carts": "35-40"},
+      "errors": 0
+    },
+    "upperRange": {
+      "totalRps": 32,
+      "p95Ms": {"browse": "136-551", "cart": "221-542", "checkout": "524-607"},
+      "qpsPerPod": {"catalog": "79-82", "carts": "39-44"},
+      "errors": 0
+    },
+    "ceilingAfterPR27": {
+      "targetsRps": [40, 48, 56, 64],
+      "effectiveRps": "31.4-34.0",
+      "qpsPerPod": {"catalog": "88-97", "carts": "41-51"},
+      "p50Ms": {"browse": "1133-1330", "cart": "1504-2021", "checkout": "4162-5367"},
+      "errors": 0,
+      "unissued": "48-396 per 15s window; throughput capped around 32-34 rps"
+    },
+    "resourcesAt32Rps": {
+      "catalogCpuMilli": "54-59", "cartsCpuMilli": "90-116",
+      "catalogMemoryMi": "10-17", "cartsMemoryMi": "264-311",
+      "workerNodeCpuMilli": "480-522 of 1800 allocatable / 2000 core",
+      "note": "CPU/memory and DNS (0.16-0.7 ms/lookup) are not the limiter; knee is service-side queueing near catalog ~80-90 QPS / carts ~40-50 QPS; internal cause not further isolated"
+    }
+  },
+  "frozenParameters": {
+    "plan": "cli/commands/load/plans/s0-unified.json",
+    "tiersRps": "1 -> 6 -> 16",
+    "qpsPerPod": {"catalog": 10, "carts": 6},
+    "tolerance": 0.1,
+    "scaleUpMaxStep": 2,
+    "scaleDownMaxStep": 1,
+    "stabilizationSeconds": 60,
+    "minReplicas": 1,
+    "maxReplicas": 4,
+    "cpuTargetUtilization": 0.6,
+    "definition": "planning capacity, about 1/6 of measured healthy single-pod capacity; not pod limit",
+    "evidence": "course/.evidence/s0-probe-1219/SUMMARY.md and s0-probe-1219b/SUMMARY.md"
+  },
+  "replay": {
+    "by": "C offline replay with real decision code over s0-unified",
+    "rejected": {"qpsPerPod": {"catalog": 13, "carts": 7}, "reason": "only 0-1 conflict cycles near measured QPS; ramp tail ~15.7 rps plus 10% tolerance often no conflict"},
+    "chosen": {
+      "qpsPerPod": {"catalog": 10, "carts": 6},
+      "step6Rps": "both services scale to 2",
+      "rampTail": "demand 4+3 > budget 3+3 (quota memory limit); 4-8 stable conflict cycles",
+      "recover": "about 90s back to 1+1"
+    }
+  },
+  "hpa": {
+    "cpuUtilization": 60,
+    "decision": "unchanged (no tuning)",
+    "thresholdMilli": 154,
+    "maxObservedCpuAt16RpsMilli": {"catalog": 28, "carts": 83},
+    "expectedFormalB1": "no scale-up; B1 equivalent to B0; HPA functionality evidenced by T01 diagnostic scenarios"
+  }
+}

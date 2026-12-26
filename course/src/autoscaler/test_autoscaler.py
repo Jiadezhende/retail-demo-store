@@ -74,9 +74,13 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("reservationReplicas", config)
         self.assertEqual(len(digest), 64)
 
-    def test_shipped_params_are_still_provisional(self):
-        # Keep the development marker until S0 calibration freezes the policy.
-        self.assertIn("PROVISIONAL", runtime_config()["policy"]["note"])
+    def test_shipped_params_are_frozen_for_formal_runs(self):
+        # S0 freeze 2026-12-20: planning qpsPerPod catalog 10 / carts 6.
+        policy = runtime_config()["policy"]
+        self.assertNotIn("PROVISIONAL", policy["note"])
+        self.assertEqual({row["name"]: row["qpsPerPod"] for row in policy["services"]},
+                         {"catalog": 10, "carts": 6})
+        self.assertEqual(policy["tolerance"], 0.1)
 
     def test_missing_keys_rejected(self):
         with tempfile.TemporaryDirectory() as folder:

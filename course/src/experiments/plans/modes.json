@@ -1,0 +1,49 @@
+{
+  "experimentId": "E01",
+  "conditions": {
+    "version": "v1.6.3",
+    "imageDigest": "sha256:d479627f0a8aeb37429f8f0c8487e1ea8362982622d1fb79fa2c02199afd1b40",
+    "loadLocation": "deployment/checkout",
+    "loadParams": {
+      "plan": "cli/commands/load/plans/s0-unified.json",
+      "windowsPlanned": 48,
+      "windowsWritten": 48,
+      "validWindows": 48,
+      "stoppedEarly": false,
+      "consistent": true
+    },
+    "nodeBudget": {
+      "nodeCount": 3,
+      "allocatableCpuMilli": 5400.0,
+      "allocatableMemoryBytes": 7067402240,
+      "businessQuota": {"requests.cpu": "3", "requests.memory": "4608Mi"},
+      "controlReserved": {"cpu": "200m", "memory": "256Mi"}
+    }
+  },
+  "runs": [
+    {
+      "label": "B0",
+      "mode": "fixed",
+      "paramsSha256": "217b67d8f8124455ab18c7c0cd77c88787b49c30df2f038bb13153aa2222c6df",
+      "manifestSha256": "1daf9e2254573230dd63095a91d792e859d29b6817bcdeda6892e0c5104a6d50",
+      "plan": "cli/commands/load/plans/s0-unified.json",
+      "restore": true
+    },
+    {
+      "label": "B1",
+      "mode": "hpa",
+      "paramsSha256": "336c6ea22326716c0ad4fb7c2ce4b4cc058785a080bb2f2f96edcf8d547534e4",
+      "manifestSha256": "dd2938363c9c1a102af9b68f7a54ad8010569edf5b442b1cb083b82419a02f03",
+      "plan": "cli/commands/load/plans/s0-unified.json",
+      "restore": true
+    },
+    {
+      "label": "B2",
+      "mode": "autoscaler",
+      "paramsSha256": "76da0abaf14546fed05e893628fb93d34f1af05ed0f5efe611a85f343994ab60",
+      "manifestSha256": "d40fc0a24a9c81e929e3c80c3f0e5798e2ffa7fddaa4e6f8501929a39e67f7b9",
+      "plan": "cli/commands/load/plans/s0-unified.json",
+      "restore": true
+    }
+  ]
+}

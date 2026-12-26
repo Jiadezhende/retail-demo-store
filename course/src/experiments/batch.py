@@ -329,9 +329,12 @@ def capture(plan: str, records_dir: Path, steps: list[dict], *, cwd: Path | None
         if during_load is not None:
             result.update(targets=sorted(targets), load=summary, coverage=problem,
                           observe={"ok": stopped["ok"], "exitCode": stopped["exitCode"]})
-            if problem and transition_service:
-                problem = observation.check_coverage(ticks, targets, windows,
-                                                     partial_service=transition_service)
+        if problem and (during_load is None or transition_service):
+            # 伸缩过渡窗可放宽：独立场景只放宽本次手动触发目标；正式矩阵
+            # （during_load is None）允许任一目标在扩缩容后指标补齐期间 partial。
+            allowed = {transition_service} if transition_service else set(targets)
+            problem = observation.check_coverage(ticks, targets, windows,
+                                                 partial_services=allowed)
     except (OSError, ValueError) as error:
         problem = str(error)
     if problem:

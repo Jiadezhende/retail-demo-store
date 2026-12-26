@@ -2,7 +2,7 @@
 
 [代码空间](../../src/README.md#4-autoscaler) · [源码](../../src/autoscaler/) · [项目主线](../TEAM.md)
 
-控制器已实现双服务共享预算决策、串行协调循环、集群内适配器和只读 API。策略以 [params.json](../../deploy/control/autoscaler/params.json) 为准。`PROVISIONAL` 标记的容量参数只用于开发联调，待 S0 标定后冻结。
+控制器已实现双服务共享预算决策、串行协调循环、集群内适配器和只读 API。策略以 [params.json](../../deploy/control/autoscaler/params.json) 为准。S0 冻结（2026-12-20）后 `qpsPerPod` 取规划容量 catalog 10 / carts 6 QPS/pod（约为实测健康单 Pod 容量的 1/6，不是 Pod 极限），正式档位沿用 `s0-unified` 1→6→16 rps；实测容量与取值依据见 `course/docs/experiments/20261220-s0-capacity/`。
 
 ## 模块边界
 

@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
@@ -26,6 +27,91 @@ class IntervalTest(unittest.TestCase):
             bounds[key] = bounds[key].removesuffix("Z")
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "UTC"):
                 observation.interval({"window": bounds})
+
+    def test_zero_length_first_tick_is_tolerated(self):
+        """observe 首 tick 在粗时钟粒度下可能 start==end，不能因此拒绝解析。"""
+        start, end = observation.interval({"window": window(0, 0)})
+        self.assertEqual(start, end)
+
+    def test_zero_length_first_tick_does_not_break_baseline(self):
+        """零长首 tick 仍可建立基线；它不提供覆盖证据，但后续正常 tick 不受影响。"""
+        tick = {"start": "2026-01-01T00:00:00+00:00", "end": "2026-01-01T00:00:00+00:00",
+                "valid": False, "partial": False, "reason": "first window: no previous sample"}
+        rows = [{"record": "cluster", "kind": "budget", "window": tick,
+                 "nodes": [], "quota": None, "pending": []}]
+        for name in ("catalog", "carts"):
+            rows.append({
+                "record": "cluster", "kind": "service", "target": True, "service": name,
+                "window": tick, "pods": [{"pod": f"{name}-x", "uid": f"uid-{name}"}],
+                "replicas": {"desired": 1, "actual": 1, "ready": 1}})
+        with tempfile.TemporaryDirectory() as directory:
+            records = Path(directory)
+            (records / "cluster.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            ticks = observation.samples(records)
+        self.assertEqual(len(ticks), 1)
+        self.assertEqual(observation.baseline(ticks), {"catalog", "carts"})
+        self.assertIsNotNone(observation.check_coverage(
+            ticks, {"catalog", "carts"}, [(ticks[0].start, ticks[0].end)]))
+
+
+class CoverageTransitionTest(unittest.TestCase):
+    """伸缩后指标补齐过渡窗可放宽；完整采样底线不放宽。"""
+
+    @staticmethod
+    def _dt(text):
+        return datetime.fromisoformat(text)
+
+    def _tick(self, start, end, valid, partial):
+        return observation.Sample(
+            self._dt("2026-01-01T00:00:%s+00:00" % start),
+            self._dt("2026-01-01T00:00:%s+00:00" % end),
+            services={"catalog", "carts"},
+            valid_services=set(valid), partial_services=set(partial),
+            budget=True, valid_budget=True)
+
+    @staticmethod
+    def _windows():
+        return [
+            (datetime.fromisoformat("2026-01-01T00:00:10+00:00"),
+             datetime.fromisoformat("2026-01-01T00:00:25+00:00")),
+            (datetime.fromisoformat("2026-01-01T00:00:25+00:00"),
+             datetime.fromisoformat("2026-01-01T00:00:40+00:00")),
+            (datetime.fromisoformat("2026-01-01T00:00:40+00:00"),
+             datetime.fromisoformat("2026-01-01T00:00:50+00:00")),
+        ]
+
+    def _ticks(self, *, complete=True):
+        ticks = [
+            self._tick("00", "15", ["catalog"], ["carts"]),
+            self._tick("15", "30", ["catalog"], ["carts"]),
+        ]
+        if complete:
+            ticks.append(self._tick("30", "45", ["catalog", "carts"], []))
+        return ticks
+
+    def test_window_covered_only_by_partial_transition_tick(self):
+        ticks = self._ticks()
+        windows = self._windows()
+        strict = observation.check_coverage(ticks, {"catalog", "carts"}, windows)
+        self.assertIn("load window 0 missing valid observe coverage: carts service/pods", strict)
+        relaxed = observation.check_coverage(ticks, {"catalog", "carts"}, windows,
+                                             partial_services={"carts"})
+        self.assertIsNone(relaxed)
+
+    def test_partial_without_complete_sample_still_rejected(self):
+        ticks = self._ticks(complete=False)
+        relaxed = observation.check_coverage(ticks, {"catalog", "carts"}, self._windows()[:2],
+                                             partial_services={"carts"})
+        self.assertEqual(relaxed, "no complete target/pod/budget sample during load")
+
+    def test_unlisted_target_is_not_relaxed(self):
+        ticks = [self._tick("00", "15", ["catalog"], ["carts"])]
+        result = observation.check_coverage(
+            ticks, {"catalog", "carts"},
+            [(self._dt("2026-01-01T00:00:10+00:00"), self._dt("2026-01-01T00:00:20+00:00"))],
+            partial_services={"catalog"})
+        self.assertIn("carts service/pods", result)
 
 
 class ObservationTest(unittest.TestCase):

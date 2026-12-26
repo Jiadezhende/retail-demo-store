@@ -27,6 +27,8 @@
 | [tasks/](tasks/) | 六份任务需求 T01—T06：交付物、验收标准与协作边界 | 看某个任务要做到什么程度 |
 | [log/README.md](log/README.md) | 开发记录的命名、模板与写入规则 | 记录一次开发 |
 | [experiments/README.md](experiments/README.md) | 实验记录的目录、meta 模板与入库规则 | 归档一组实验 |
+| [presentation/README.md](presentation/README.md) | T06 答辩 PPT、演示脚本、演示图与 live 资产（交付索引） | 准备或进行最终汇报与演示 |
+| [paper/README.md](paper/README.md) | T06 课程设计论文 LaTeX 源码、排版 PDF 与最终交付索引 | 审阅、编译论文或查找最终成果与复现入口 |
 | [skills/](../skills/) | 操作 skill 目录：一项一个 SKILL.md；命名、归属与新增约定见协作规范 | 需要某类操作步骤时 |
 
 ## 目录结构
@@ -40,7 +42,9 @@ course/
 │  ├─ modules/         各包与跨包记录文档，CLI 命令组见 modules/cli/
 │  ├─ tasks/           任务需求 T01—T06
 │  ├─ log/             开发记录（README.md 为规则与模板）
-│  └─ experiments/     实验记录（README.md 为规则与模板）
+│  ├─ experiments/     实验记录（README.md 为规则与模板）
+│  ├─ presentation/    T06 答辩 PPT、演示脚本与演示资产
+│  └─ paper/           T06 课程设计论文（LaTeX/PDF）与最终交付索引
 ├─ src/                本期实验平台代码空间（见 src/README.md）
 ├─ integration/       T01 平台集成测试及其离线测试（见 integration/README.md）
 ├─ deploy/index.json   部署总入口（只放指针）

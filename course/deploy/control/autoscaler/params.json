@@ -6,7 +6,7 @@
   "requestTimeoutSeconds": 5,
   "dryRun": false,
   "policy": {
-    "note": "PROVISIONAL: qpsPerPod values are development placeholders, NOT S0 results. Replace after S0 calibration and freeze before formal runs.",
+    "note": "S0 frozen 2026-12-20: qpsPerPod is planning capacity (catalog 10 / carts 6 QPS per pod, about 1/6 of measured healthy single-pod capacity 60-70 / 35-40 QPS), NOT pod limit. Tiers stay s0-unified 1->6->16 rps. Evidence: course/docs/experiments/20261220-s0-capacity/.",
     "tolerance": 0.1,
     "staleSeconds": 45,
     "scaleUp": {
@@ -21,14 +21,14 @@
         "name": "catalog",
         "minReplicas": 1,
         "maxReplicas": 4,
-        "qpsPerPod": 50,
+        "qpsPerPod": 10,
         "cpuTargetUtilization": 0.6
       },
       {
         "name": "carts",
         "minReplicas": 1,
         "maxReplicas": 4,
-        "qpsPerPod": 30,
+        "qpsPerPod": 6,
         "cpuTargetUtilization": 0.6
       }
     ]
