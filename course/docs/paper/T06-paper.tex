@@ -1,0 +1,973 @@
+% !TEX program = xelatex
+% ==============================================================================
+% 课程设计论文：零售商城弹性容量管理
+% 第十组 · 选题 6：Kubernetes 微服务调度
+% 编译方式：在 course/docs/paper/ 目录下执行两次 xelatex T06-paper.tex
+% ==============================================================================
+\documentclass[10.5pt, a4paper]{ctexart}
+
+% ---------- 页面与版式 ----------
+\usepackage[a4paper, top=2.4cm, bottom=2.4cm, left=2.4cm, right=2.4cm, headheight=20pt]{geometry}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{setspace}
+\setstretch{1.26}
+
+% ---------- 字体设置（Windows 标准中英文字体） ----------
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont[Scale=0.86]{Consolas}
+\usepackage{xurl}
+
+% ---------- 数学与算法 ----------
+\usepackage{amsmath, amssymb}
+\usepackage[ruled, vlined, linesnumbered]{algorithm2e}
+\SetAlgorithmName{算法}{算法}{算法列表}
+\SetKwInput{KwIn}{输入}
+\SetKwInput{KwOut}{输出}
+
+% ---------- 表格、颜色与图形 ----------
+\usepackage{graphicx}
+\graphicspath{{../presentation/assets/figs/}}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage[table]{xcolor}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{threeparttable}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tcolorbox}
+
+% ---------- 配色方案（与答辩演示 v4 一致） ----------
+\definecolor{PrimaryNavy}{HTML}{1B365D}
+\definecolor{AccentTeal}{HTML}{1F6F78}
+\definecolor{SoftBg}{HTML}{F4F7FA}
+\definecolor{RowAlt}{HTML}{F8FAFC}
+\definecolor{RuleGray}{HTML}{CBD5E1}
+\definecolor{CodeBg}{HTML}{F6F8FA}
+\definecolor{TextMuted}{HTML}{475569}
+
+% ---------- 标题样式 ----------
+\usepackage{titlesec}
+\titleformat{\section}
+  {\large\heiti\color{PrimaryNavy}}
+  {\thesection}{0.7em}{}
+  [\vspace{-0.45em}{\color{RuleGray}\titlerule[0.6pt]}]
+\titleformat{\subsection}
+  {\normalsize\heiti\color{PrimaryNavy}}
+  {\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}
+  {\normalsize\heiti\color{AccentTeal}}
+  {\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.6em}
+\titlespacing*{\subsection}{0pt}{0.85em}{0.4em}
+\titlespacing*{\subsubsection}{0pt}{0.6em}{0.3em}
+
+% ---------- 图表题注 ----------
+\captionsetup{
+  font=small,
+  labelfont={bf, color=PrimaryNavy},
+  textfont={normalfont},
+  labelsep=quad,
+  skip=6pt
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+
+% ---------- 列表间距 ----------
+\setlist[itemize]{nosep, topsep=3pt, partopsep=0pt, leftmargin=1.8em}
+\setlist[enumerate]{nosep, topsep=3pt, partopsep=0pt, leftmargin=1.8em}
+
+% ---------- 代码块样式 ----------
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  commentstyle=\color{TextMuted}\ttfamily\footnotesize,
+  backgroundcolor=\color{CodeBg},
+  frame=single,
+  rulecolor=\color{RuleGray},
+  breaklines=true,
+  columns=flexible,
+  keepspaces=true,
+  xleftmargin=6pt,
+  xrightmargin=6pt,
+  aboveskip=6pt,
+  belowskip=6pt
+}
+
+% ---------- 摘要与高亮框 ----------
+\newtcolorbox{summarybox}[1][]{
+  colback=SoftBg,
+  colframe=AccentTeal,
+  boxrule=0.6pt,
+  leftrule=3pt,
+  arc=2pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\heiti\color{PrimaryNavy},
+  title=#1
+}
+
+% ---------- 页眉与页脚 ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{TextMuted}零售商城弹性容量管理：固定预算下微服务动态扩缩容的对比实验与连续性验证}
+\fancyhead[R]{\footnotesize\color{TextMuted}第十组 · 选题 6}
+\fancyfoot[C]{\footnotesize\color{TextMuted}第 \thepage\ 页 / 共 \pageref{LastPage}\ 页}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{RuleGray}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+
+% ---------- 超链接 ----------
+\usepackage[colorlinks=true, linkcolor=PrimaryNavy, citecolor=AccentTeal, urlcolor=AccentTeal]{hyperref}
+
+% ---------- 表格辅助命令 ----------
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\pathcode}[1]{{\footnotesize\nolinkurl{#1}}}
+
+\begin{document}
+
+% ==============================================================================
+% 论文抬头与摘要
+% ==============================================================================
+\thispagestyle{plain}
+
+\begin{center}
+  {\footnotesize\color{AccentTeal}\heiti 课程设计论文 \quad · \quad 第十组 \quad · \quad 选题 6：Kubernetes 微服务调度}\\[0.6em]
+  {\LARGE\heiti\color{PrimaryNavy} 零售商城弹性容量管理：固定预算下微服务动态扩缩容的对比实验与连续性验证}\\[0.5em]
+  {\normalsize\color{TextMuted} Elastic Capacity Management for a Retail Microservices Store: Comparative Evaluation and Continuity Verification under a Fixed Resource Budget}\\[1.0em]
+  {\normalsize\kaishu 朱泽霖\textsuperscript{*}，印伟辰，文启舟，邓昊夫}\\[0.35em]
+  {\footnotesize\color{TextMuted} 第十组（\textsuperscript{*}组长兼实验与演示主责）；系统基线：AWS Containers Retail Sample \code{v1.6.3}；日期：2026 年 12 月 20 日}
+\end{center}
+
+\vspace{0.4em}
+
+\begin{summarybox}[摘要]
+电商大促场景下，用户集中浏览与加购会引发微服务请求速率剧烈波动；当集群节点规模与单副本资源规格固定时，扩容过慢易导致服务排队与延迟飙升，过度预留则会造成宝贵内存和 CPU 资源的浪费。Kubernetes 原生水平自动伸缩器（HPA）通常基于单服务 CPU 利用率独立决策，在请求驱动型高并发负载下既难以敏锐感知流量压力，又缺乏跨服务的共享配额协调能力。针对上述问题，本文在本地单机三节点 kind Kubernetes 集群上构建了严格固定资源预算（工作节点合计可分配 3\,600\,m CPU / 5\,176\,MiB 内存，商城业务配额 3\,000\,m CPU / 4\,608\,MiB 内存，控制平面独立预留 200\,m CPU / 256\,MiB 内存）的零售商城实验平台，面向商品目录（\code{catalog}）与购物车（\code{carts}）两个伸缩目标，完整研发了包含统一部署与控制权交接 CLI、集群内四阶段压测与观测工具链、集群内单副本共享预算容量控制器（\code{autoscaler}）及实验编排分析框架的四包实验体系。在通过 S0 单副本容量标定与离线回放冻结规划容量参数（\code{qpsPerPod} 分别为 10 与 6 QPS/Pod）后，本文在完全一致的镜像版本（\code{v1.6.3}）、空数据初态、四阶段购物负载（\code{s0-unified}，1$\rightarrow$6$\rightarrow$16$\rightarrow$1\,rps，48 个 15\,s 窗口共 4\,020 次真实购物请求）及资源预算下，对固定副本（B0）、原生 CPU HPA（B1）与自研共享预算控制器（B2）开展正式对照实验（E01），并配套验证了 \code{carts} 服务的缩容请求连续性。实验结果表明：（1）B0 与 B1 均保持 1+1 副本恒定、4\,020/4\,020 零失败，验证了本请求型高峰负载下峰值 CPU（32.1\,m / 57.2\,m）远低于 HPA 60\% 阈值（154\,m），纯 CPU 策略无法触发扩容；（2）B2 成功实现按需扩容（\code{catalog} 最高 4 副本、\code{carts} 在 2--3 副本间调节），在配额与节点内存边界处显式暴露并记录了 11 个预算冲突周期，流量回落后经 60\,s 稳定窗口在约 100\,s 内平稳缩回 1+1；（3）对比离线回放与真实集群运行发现，单节点内存放置余量使峰值公平份额由理论 3+3 改写为实测 4+2，体现了实机验证对调度约束的揭示价值；（4）在为 \code{carts} 引入 \code{preStop sleep 10} 优雅退出并修复压测执行器建连挂起缺陷后，B2 实现 48/48 窗口有效、4\,017/4\,020 请求成功（总成功率 99.93\%），仅在末段缩容瞬间产生 2 次超时与 1 次连接错误。
+
+\vspace{0.35em}
+\noindent{\heiti 关键词：}微服务弹性伸缩；Kubernetes；共享资源预算；水平自动伸缩；请求连续性；容量标定
+\end{summarybox}
+
+\vspace{0.3em}
+\noindent{\bfseries Abstract:} During e-commerce promotional bursts, concentrated browsing and cart operations induce sharp request rate spikes across microservices. Under a fixed cluster size and fixed per-replica resource specification, slow scale-out causes queuing and latency degradation, whereas static over-provisioning wastes scarce memory and CPU capacity. Native Kubernetes Horizontal Pod Autoscalers (HPA) typically scale each service independently based on CPU utilization, making them insensitive to request-driven traffic surges and oblivious to cross-service quota contention. In this paper, we construct a strictly budget-constrained local three-node kind Kubernetes testbed (3\,600\,m CPU / 5\,176\,MiB allocatable across two worker nodes; 3\,000\,m / 4\,608\,MiB retail namespace quota; 200\,m / 256\,MiB isolated control reservation) running the AWS Containers Retail Sample (\code{v1.6.3}). Targeting the \code{catalog} and \code{carts} services, we design and implement a four-package experimental platform (\code{lib}, \code{cli}, \code{autoscaler}, and \code{experiments}) featuring lease-protected control-plane handoff, in-cluster four-phase shopping workload generation and aligned telemetry, and an in-cluster shared-budget capacity controller using dual-signal (QPS + CPU) demand estimation and pressure-based water-filling allocation. After calibrating single-pod capacity (S0) and freezing planning parameters (\code{qpsPerPod} = 10 / 6) via offline replay, we execute a formal three-way comparison (E01) among fixed replicas (B0), native CPU HPA (B1), and our shared-budget autoscaler (B2) under identical 48-window workloads (4\,020 real shopping requests), alongside a companion scaling-continuity verification on \code{carts}. Results show that B0 and B1 remain static at 1+1 replicas with 4\,020/4\,020 successes because peak CPU usage (32.1\,m / 57.2\,m) stays far below the 60\% HPA target (154\,m). In contrast, B2 scales out dynamically up to 4 / 2--3 replicas, explicitly surfaces 11 budget-conflict cycles, and scales back smoothly to 1+1 within $\approx$100\,s, while revealing real node-memory placement effects (4+2 vs.\ predicted 3+3). With \code{preStop sleep 10} graceful termination and an executor connect-timeout fix, B2 achieves 48/48 valid windows and a 99.93\% success rate (4\,017/4\,020), with only 3 transient failures strictly localized to final scale-down windows.
+
+\noindent{\bfseries Keywords:} Microservice Autoscaling; Kubernetes; Shared Resource Budget; Horizontal Pod Autoscaler; Request Continuity; Capacity Calibration
+
+\vspace{0.5em}
+
+% ==============================================================================
+% 1. 引言
+% ==============================================================================
+\section{引言}
+
+\subsection{研究背景与问题提出}
+在现代云原生电商架构中，零售商城通常被拆分为商品目录、购物车、结算、订单等松耦合微服务，并部署在容器编排平台 Kubernetes 之上\cite{burns2016borg,gan2019deathstarbench}。在日常平稳期与大促突发期之间，商城前端的浏览与加购流量往往呈现数倍乃至量级的阶跃式与渐增式变化。面对这一波动，容量管理陷入典型的两难困境：若采用静态固定副本，按日常均值配置会在高峰期引发队列积压与长尾延迟，而按峰值长期预留又会造成显著的 CPU 与内存闲置；若引入动态自动扩缩容，则必须在有限集群资源下同时应对以下三项工程与算法挑战：
+
+\begin{enumerate}
+  \item \textbf{请求驱动型负载下的单指标失灵}：电商目录查询与购物车写入通常受限于 I/O、序列化、线程/连接池或内部锁排队，属于典型的“请求密集而非纯计算密集”负载。Kubernetes 原生水平自动伸缩器（Horizontal Pod Autoscaler, HPA）默认以 Pod CPU 利用率作为触发依据\cite{k8s_hpa}；当业务 QPS 激增但 CPU 仍远低于目标利用率时，CPU HPA 将保持静默而不触发扩容。
+  \item \textbf{固定资源预算下的多服务配额竞争}：在私有化部署、边缘集群或未开启节点自动扩容（Cluster Autoscaler）的固定预算环境中，多个核心微服务共享同一命名空间配额（ResourceQuota）与工作节点可分配资源。两个各自独立的 HPA 无法感知全局剩余预算，当总需求突破配额上限时，只能盲目下发期望副本数，导致新增 Pod 被配额拒绝创建或长期卡在 \code{Pending} 状态，既缺乏公平分配准则，也难以提供可解释的容量缺口诊断\cite{verma2015borg,rzadca2020autopilot}。
+  \item \textbf{扩缩容过渡期的请求连续性与实验可验证性}：弹性伸缩并非瞬时无损操作。扩容期存在容器启动、就绪探针延迟与指标采样滞后；缩容期则可能因 \code{kube-proxy} 端点摘除与容器进程退出异步，导致在途或新建 TCP 连接被路由至已销毁 Pod 而挂起失败。此外，若缺乏统一的压测位置、空初态复位与跨组一致性校验，不同策略间的实验对比将受到宿主机网络抖动、历史数据残留与指标缺失补零等噪声干扰，难以得出可信结论。
+\end{enumerate}
+
+\subsection{研究范围、原有能力与自研贡献界定}
+围绕“固定预算下的多服务弹性容量管理”这一核心主线，本文严格区分\textbf{上游原有能力}与\textbf{本团队自行开发内容}（详见表~\ref{tab:scope_boundary}）。本项目采用 AWS Containers Retail Sample \code{v1.6.3} 官方发布清单作为业务应用基线，部署于单机三节点 kind（Kubernetes \code{v1.36.4}）集群之上；保留其 UI、Catalog、Carts、Checkout、Orders 五个核心业务服务及共享后端架构，关闭非必需的 MySQL 与 RabbitMQ。实验固定节点数量、节点规格与单 Pod 资源申请，不通过节点扩容、VPA 垂直改配或重型机器学习预测平台规避资源冲突，而是集中研究 \code{catalog} 与 \code{carts} 两个目标服务在共享预算内的水平容量协调，并将 \code{carts} 的单服务请求连续性作为配套工程验证纳入同一闭环。
+
+\begin{table}[htbp]
+  \centering
+  \caption{系统原有能力与团队自研开发内容边界对照}
+  \label{tab:scope_boundary}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\textwidth}{L{2.3cm} L{5.4cm} Y}
+    \toprule
+    \textbf{系统层次} & \textbf{依托的上游/平台原有能力} & \textbf{本团队自行设计与开发内容} \\
+    \midrule
+    集群与基础设施 & Docker Desktop / WSL2、kind \code{v0.33.0}、Kubernetes \code{v1.36.4}、Metrics Server、\code{kube-proxy} & 容器节点 Allocatable 预算校正机制、三节点确定性建群与核验脚本（\code{kind-cluster} skill）、双命名空间配额与控制预留设计 \\
+    \rowcolor{RowAlt}
+    业务应用与存储 & AWS Retail Sample \code{v1.6.3} 官方镜像与基础 YAML、DynamoDB Local / Redis / PostgreSQL & Kustomize 本地覆盖（\code{overlays/local}）、镜像摘要锁定、业务数据一键清零复位（\code{restore}）、\code{carts} 缩容优雅退出钩子（\code{preStop}） \\
+    部署与控制交接 & Kubernetes Deployment、ResourceQuota、HPA v2、Lease API 对象 & 四包零外部依赖架构（\code{lib}/\code{cli}/\code{autoscaler}/\code{experiments}）、单一控制权交接状态机、租约互斥与失败回退机制、平台集成测试套件 \\
+    \rowcolor{RowAlt}
+    观测与压测工具 & Kubernetes API、PodMetrics、商城 HTTP 接口与内置指标端点 & 计划驱动的集群内四阶段购物压测器（\code{executor.js} + \code{cli load}）、15\,s 窗口对齐采集器（\code{cli observe}）、“缺失$\neq$零”校验与三类 JSONL 字段字典 \\
+    弹性容量策略 & 原生 CPU HPA（作为 B1 对照基线） & 集群内单副本共享预算控制器（B2 \code{autoscaler}）：纯函数四步决策核心、双视图压力水填算法、异常指标保护、S0 标定与离线回放方法 \\
+    \rowcolor{RowAlt}
+    实验编排与评价 & Python 标准库与可选 \code{matplotlib} 绘图能力 & 串行矩阵编排器（\code{experiments run}）、跨组 \code{manifest} 一致性与漂移校验、过渡窗覆盖判定、单服务连续性场景与窗口归因分析 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{本文主要贡献与组织结构}
+本文的主要工作与贡献可归纳为四个方面：（1）构建了固定资源预算、可精确复位与跨组核验的本地三节点微服务容量实验平台及四包自研工具链；（2）提出并实现了面向双服务共享配额的确定性容量控制器（B2），结合 QPS 与 CPU 双信号估算需求，通过双视图压力水填算法显式处理配额与单节点内存约束；（3）提出了基于单副本实测标定（S0）与真实决策代码离线回放的规划容量定参流程，并在统一四阶段购物负载下完成 B0/B1/B2 正式对照实验（E01），揭示了请求型负载下 CPU HPA 静默机理及真实集群节点放置与离线回放的差异；（4）完成了 \code{carts} 缩容连续性配套验证与执行器建连挂起缺陷修复，形成可复现的工程证据闭环。
+
+全文后续安排如下：第 2 节阐述固定预算前提与集群配额约束；第 3 节介绍商城服务与自研四包平台架构及控制权交接机制；第 4 节说明统一购物负载生成与可信观测采集方法；第 5 节详述 B2 共享预算控制器的数学模型、水填算法与安全规则；第 6 节给出 S0 单副本标定与参数冻结依据；第 7 节展示并剖析 E01 三组正式对照实验结果；第 8 节汇报单服务连续性配套验证与工程修复闭环；第 9 节讨论局限性与团队贡献；第 10 节总结全文，并在附录 A 提供最终交付与复现索引。
+
+% ==============================================================================
+% 2. 固定预算前提与实验平台设计
+% ==============================================================================
+\section{固定预算前提与实验平台设计}
+
+\subsection{共同前提与三节点集群预算校正}
+为确保不同容量策略间的对照完全聚焦于“副本调度与预算分配效果”而非底层硬件差异，本研究在实验设计之初确立了三项核心不变前提（对应项目共同前提 A01、A04 与 A09）：（1）同一组对照实验严格固定集群节点数量、CPU 与内存规格，不通过新增节点解决压力；（2）固定每个业务 Pod 的资源申请（\code{requests}）与上限（\code{limits}），不进行运行中垂直规格修改；（3）B0、B1、B2 三组在独立控制命名空间内统一预留相同的控制组件资源额度，使业务命名空间可用预算在三组间完全一致。
+
+实验平台在单台 Windows 宿主机上依托 Docker Desktop 与 WSL2 运行 kind（\code{v0.33.0}，节点镜像 \code{kindest/node:v1.36.4}，统一使用 containerd 镜像存储），构建 1 个控制平面节点（\code{retail-kind-control-plane}）与 2 个工作节点（\code{retail-kind-worker}、\code{retail-kind-worker2}），如图~\ref{fig:cluster} 所示。三个节点容器均设置 2 核 CPU 上限，控制平面内存上限为 2\,048\,MiB，两个工作节点各为 3\,072\,MiB。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.90\textwidth]{a_cluster.png}
+  \caption{单机三节点 kind 集群的部署边界与校正后可分配资源（来源：A 资料）}
+  \label{fig:cluster}
+\end{figure}
+
+由于三个 kind 节点容器共享同一 WSL2 虚拟机内核，\code{kubelet} 默认上报的节点 \code{Capacity} 会错误反映整台虚拟机的总资源而非单个容器的 cgroup 限额，从而导致 Kubernetes 调度器低估节点压力、破坏固定预算前提。为此，平台建群脚本在集群创建后执行\textbf{容器节点 Allocatable 预算校正}：读取节点容器上报容量与目标上限的差额并将其计入 \code{systemReserved}，同时叠加基础系统预留（\code{100m / 256Mi}）、Kubernetes 组件预留（\code{100m / 128Mi}）与内存硬驱逐阈值（\code{memory.available < 100Mi}）。校正后，控制平面可分配资源稳定为 \code{1\,800m CPU / 1\,564Mi 内存}，两个工作节点各为 \code{1\,800m CPU / 2\,588Mi 内存}，工作节点合计可分配 \code{3\,600m CPU / 5\,176Mi 内存}。由于 Docker Desktop 重启后 WSL2 虚拟机容量可能变化，平台将校正命令封装为幂等操作（\code{kind\_cluster.py correct}），并在只读核验 \code{cli check} 中持续监测 Allocatable 是否发生漂移。
+
+\subsection{双命名空间配额与 6 副本容量边界}
+平台将业务负载与容量控制组件隔离于两个独立命名空间，通过 \code{ResourceQuota} 严格锁定总资源申请量：
+\begin{itemize}
+  \item \textbf{业务命名空间 \code{retail-dev}}：硬性配额为 \code{requests.cpu = 3\,000m}、\code{requests.memory = 4\,608Mi}（4.5\,GiB），覆盖全部五个业务服务与三个共享存储后端。
+  \item \textbf{控制命名空间 \code{retail-control}}：独立预留 \code{200m CPU / 256Mi 内存}。在 B0（固定副本）与 B1（CPU HPA）模式下，该命名空间运行 1 个同等资源申请的占位 Pod（\code{capacity-reservation}）；切换至 B2（自研控制器）模式时，占位 Pod 缩容至 0，由单副本自研控制器接管同一份预留额度，确保三组对比中商城可用物理余量与命名空间配额严格等价。
+\end{itemize}
+
+扣除前端 UI、Checkout、Orders 及三个共享存储后端的固定资源申请（合计 \code{762m CPU / 2\,112Mi 内存}）后，剩余可供 \code{catalog} 与 \code{carts} 共享的业务预算为 \code{2\,238m CPU / 2\,496Mi 内存}。两目标服务的单副本规格分别为：\code{catalog} 申请 \code{256m CPU / 256Mi 内存}，\code{carts} 申请 \code{256m CPU / 512Mi 内存}（单副本内存为 \code{catalog} 的两倍，均不设 CPU limit 以避免人为节流扭曲性能曲线）。
+
+图~\ref{fig:quota} 展示了两服务在各自 $[1, 4]$ 副本区间内全部 16 种组合对应的商城总内存申请量。经核算，即使两服务均达到上限 4+4 副本，总 CPU 申请量为 $762 + 8 \times 256 = 2\,810\,\text{m}$，仍低于 3\,000\,m 配额；而内存配额（4\,608\,MiB）构成了决定性的紧约束，将 16 种组合裁剪为 12 种可行组合，超出配额的 4 种组合分别为 $(2,4)$、$(3,4)$、$(4,3)$ 与 $(4,4)$。在配额约束下，\code{catalog} 与 \code{carts} 合计最多可容纳 \textbf{6 个副本}，对应 $(4,2)$（4\,160\,MiB）与 $(3,3)$（4\,416\,MiB）两种边界形态。这一物理边界构成了后文 B2 共享预算冲突的直接成因：一旦两服务需求总和 $\ge 7$，系统必然进入资源竞争状态；并且即使满足命名空间总配额，单个工作节点的剩余内存能否容纳 512\,MiB 的 \code{carts} 副本还将进一步受制于节点级装箱（bin-packing）分布。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{a_quota.png}
+  \caption{不同 \code{catalog}/\code{carts} 副本组合下的商城内存申请总量与 6 副本边界（来源：A 资料）}
+  \label{fig:quota}
+\end{figure}
+
+% ==============================================================================
+% 3. 系统架构与控制权交接机制
+% ==============================================================================
+\section{系统架构与控制权交接机制}
+
+\subsection{商城业务链路、共享存储与服务发现}
+商城基于 AWS Containers Retail Sample \code{v1.6.3} 官方清单，通过 Kustomize 覆盖（\pathcode{course/deploy/retail/overlays/local/}）统一管理命名空间、配额、镜像锁、持久化存储卷（PVC）与生命周期配置。如图~\ref{fig:services} 所示，系统保留真实端到端购物链路所需的五个核心业务服务与三个共享后端：
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.90\textwidth]{a_services.png}
+  \caption{商城五个业务微服务调用关系与共享存储后端架构（来源：A 资料）}
+  \label{fig:services}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{浏览与目录（\code{UI} $\rightarrow$ \code{Catalog}）}：\code{catalog} 作为第一伸缩目标，各副本内嵌独立的内存 SQLite 数据库并加载相同的固定商品目录，属无状态水平可扩展服务；
+  \item \textbf{加购与购物车（\code{UI} $\rightarrow$ \code{Carts} $\rightarrow$ \code{DynamoDB Local}）}：\code{carts} 作为第二伸缩目标，多副本共享同一 \code{DynamoDB Local} 后端，确保同一用户的购物车在多副本切换或扩缩容后保持状态一致；
+  \item \textbf{结算与下单（\code{UI} $\rightarrow$ \code{Checkout} $\rightarrow$ \code{Redis} / \code{Orders} $\rightarrow$ \code{PostgreSQL}）}：\code{checkout} 将结算会话写入 \code{Redis} 并同步调用 \code{orders} 在 \code{PostgreSQL} 中持久化真实订单记录；支付与配送环节采用应用内置模拟实现，不作为真实外部下游证据。
+\end{itemize}
+
+服务间通信一律通过固定 Kubernetes \code{Service} 名称完成，由集群 \code{kube-proxy} 维护就绪后端端点列表。调用方无需感知单个 Pod IP 变化，但在 HTTP Keep-Alive 连接复用场景下，长连接绑定可能导致多副本间瞬时请求分担不均，同时缩容时端点摘除与容器退出的短暂异步窗口也成为第 8 节重点验证的连续性风险点。
+
+\subsection{四包自研平台架构与工程约束}
+为保证平台操作、指标采集、容量决策与实验编排之间的职责清晰与低耦合，本团队在 \code{course/src/} 下构建了仅依赖 Python 标准库（离线绘图按需引入 \code{matplotlib}）的四个独立软件包：\code{lib}、\code{cli}、\code{autoscaler} 与 \code{experiments}，其跨进程依赖关系与 CLI 内部层次如图~\ref{fig:platform_arch} 所示。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.92\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{a_autoscaler.png}
+    \caption{宿主机编排/CLI 与集群内控制器的四包依赖关系}
+    \label{fig:pkg_deps}
+  \end{subfigure}
+  \vspace{0.6em}
+  \begin{subfigure}[b]{0.92\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{a_cli.png}
+    \caption{自研命令行工具（CLI）的分层架构与共享规则}
+    \label{fig:cli_layers}
+  \end{subfigure}
+  \caption{自研实验平台包依赖关系与 CLI 分层架构（来源：A 资料）}
+  \label{fig:platform_arch}
+\end{figure}
+
+该架构遵循严格的模块边界约束：（1）\code{lib} 封装集群访问（宿主机 \code{kubectl} 与集群内 ServiceAccount 双传输）、指标解析、配置哈希校验与文件存储，不反向导入任何业务包；（2）\code{cli} 面向终端用户与实验编排器提供统一命令行入口，单次调用执行一项原子操作并以标准 JSON 和确定性退出码返回结果，内部拆分为负责流程编排的 \code{cli.commands}、负责业务逻辑与核验的 \code{cli.services} 以及沉淀配置解析（\code{settings}）、租约与归属保护（\code{guard}）、资源判断（\code{resources}）和事件归一（\code{events}）的 \code{shared} 子模块；（3）\code{autoscaler} 独立运行于集群内，其核心决策包 \code{core} 与协议定义 \code{ports} 保持零外部依赖，仅通过 \code{adapters} 接入 \code{lib}；（4）\code{experiments} 严格通过子进程调用 \code{cli} 执行实验编排、重试与归档，禁止直接导入 \code{cli}/\code{autoscaler} 或直连集群修改副本，从而保证所有正式实验完全经过同一受控操作面。
+
+此外，平台将只读操作（\code{cli status}、\code{cli check}、\code{cli query}、\code{cli events}、\code{cli observe}）与集群变更操作（\code{cli deploy}、\code{cli scale}、\code{cli restore}、\code{cli stop}）彻底分离：只读命令不持锁且复用同一套集群快照逻辑；所有变更命令在写集群前必须获取命名空间 \code{retail-control} 内的 Kubernetes \code{Lease} 操作锁（\code{environment-operation}，租期 60\,s，每 15\,s 续约），防止并发部署或手动伸缩污染实验现场。数据重置命令 \code{cli restore} 通过缩零业务与存储副本、校验 PVC/PV 绑定身份、逐卷启动维护 Job 清空 DynamoDB/Redis/PostgreSQL 数据并核验商品指纹与订单归零，为每组正式对照提供严格一致的空业务初态。
+
+\subsection{三种实验模式与单一控制权交接}
+表~\ref{tab:modes} 概括了平台支持的三种容量控制模式。每次部署或模式切换均在状态记录中写入由版本、镜像摘要、模式参数哈希（\code{paramsSha256}）与渲染清单哈希（\code{manifestSha256}，覆盖全部探针与生命周期钩子）组成的部署身份，实现跨组可追溯性。
+
+\begin{table}[htbp]
+  \centering
+  \caption{三种实验控制模式的副本控制机制与资源预留配置}
+  \label{tab:modes}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\textwidth}{L{2.2cm} L{2.1cm} Y L{4.2cm}}
+    \toprule
+    \textbf{对照组 / 模式} & \textbf{CLI 命令} & \textbf{目标服务副本控制方式} & \textbf{控制命名空间预留（200m / 256Mi）} \\
+    \midrule
+    B0 固定副本（\code{fixed}） & \code{deploy fixed} & 按配置固定 \code{catalog}=1、\code{carts}=1，运行期不自动调节（仅此模式允许 \code{cli scale} 手动验证） & 保持 1 个占位 Pod（\code{capacity-reservation}） \\
+    \rowcolor{RowAlt}
+    B1 CPU HPA（\code{hpa}） & \code{deploy hpa} & 两个原生 HPA v2 分别独立控制 \code{catalog} 与 \code{carts}，范围 1--4 副本，目标平均 CPU 利用率 60\%，扩容周期 15\,s，缩容稳定窗 60\,s & 保持 1 个占位 Pod；HPA 逻辑由集群控制平面承担 \\
+    B2 自研控制器（\code{autoscaler}） & \code{deploy autoscaler} & 集群内单副本（\code{Recreate} 策略）自研控制器经 ConfigMap 注入参数，RBAC 仅授予两目标 \code{deployments/scale} 写权限 & 占位 Pod 缩至 0，由控制器自身使用同一份 200m / 256Mi 预留 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+在微服务弹性伸缩实验中，若两套控制器短暂并存，将引发副本“打架”与不可复现的震荡。图~\ref{fig:handoff} 展示了从 B1（CPU HPA）切换至 B2（自研控制器）时的五步控制权交接时序：CLI 全程持有 Lease 操作锁，首先在旧控制方仍在运行的状态下完成 B2 目标预检（校验镜像配置摘要、单副本 \code{Recreate} 声明、RBAC 边界、与占位一致的 requests、\code{SIGTERM} 停机契约及服务端 dry-run）；预检通过后移除两个 HPA 并等待退出确认，随后将占位 Pod 缩零并等待配额收敛，恢复固定基线就绪，最终启动单副本 B2 控制器并核验控制权唯一性。若交接中途发生异常，仅当确认旧控制方已退出、新控制方已清理且操作锁仍有效时，CLI 才自动回退至 \code{fixed} 基线并仍向调用方返回原始错误，从工程层面杜绝双控并存与静默脏状态。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{a_handoff.png}
+  \caption{从 B1（CPU HPA）切换至 B2（自研控制器）的租约保护与单一控制权交接时序（来源：A 资料）}
+  \label{fig:handoff}
+\end{figure}
+
+% ==============================================================================
+% 4. 统一购物负载生成与可信观测采集方法
+% ==============================================================================
+\section{统一购物负载生成与可信观测采集方法}
+
+\subsection{计划驱动的集群内四阶段购物压测}
+为保证三组实验承受完全一致、贴近真实电商业务的流量形态，自研压测工具 \code{cli load run} 采用外部声明式 JSON 计划文件驱动，禁止将速率或阶段硬编码进脚本。正式统一负载计划 \code{s0-unified.json} 设计为连续的四阶段 720\,s（12\,min）曲线，按每 15\,s 一个窗口划分为 48 个等长窗口，总计目标发出 4\,020 次业务流程请求：
+\begin{enumerate}
+  \item \textbf{基线稳态阶段（\code{baseline}，0--120\,s，8 窗）}：恒定 1\,rps（15 请求/窗），用于验证购物链路畅通并记录起始副本与低负载延迟基线；
+  \item \textbf{阶跃增长阶段（\code{step}，120--300\,s，12 窗）}：瞬时跃升至 6\,rps（90 请求/窗），检验策略对突发流量的扩容响应速度与新实例接流；
+  \item \textbf{渐增过载阶段（\code{ramp}，300--540\,s，16 窗）}：由 6\,rps 线性爬升至 16\,rps（95$\rightarrow$235 请求/窗），使两目标服务联合需求突破 6 副本内存预算上限，充分暴露共享资源竞争行为；
+  \item \textbf{回落恢复阶段（\code{recover}，540--720\,s，12 窗）}：回落至 1\,rps（15 请求/窗），用于观测缩容稳定窗口、逐级缩容耗时与实例退出期间的请求连续性。
+\end{enumerate}
+
+在业务构成上，负载按\textbf{浏览 70\% : 加购 20\% : 结算下单 10\%} 的固定比例混合发出，其中加购流程真实读写 DynamoDB，结算流程完整触发 Redis 会话与 PostgreSQL 订单落库。压测执行器（\code{executor.js}）并非从宿主机外部穿透端口转发发压，而是通过 \code{kubectl exec} 调度至集群内 \code{deployment/checkout} 的就绪 Pod 中，直接经集群内 Kubernetes Service 访问商城入口，从而彻底排除宿主机网络栈与端口转发带来的额外抖动。执行器按秒排程发压，设置 64 并发上限与单请求 8\,000\,ms 超时；关键设计在于\textbf{不静默降级}——当并发达到上限导致某次排程无法发出时，该请求被显式计入 \code{unissued} 字段且后续计划照常推进，而非悄然拉长实验或压缩流量。统计口径严格区分“发出”与“完成”：
+\begin{equation}
+  \text{issued} = N_{\text{success}} + N_{\text{4xx}} + N_{\text{5xx}} + N_{\text{timeout}} + N_{\text{connectError}}, \quad
+  \text{completed} = N_{\text{success}} + N_{\text{4xx}} + N_{\text{5xx}}
+\end{equation}
+其中窗口实测速率 $\text{issuedRate} = \text{issued} / t_{\text{window}}$ 按窗口实测秒数计算，避免因执行器微小排程误差扭曲吞吐估计。
+
+\subsection{三类记录对齐与“缺失不等于零”可信口径}
+如图~\ref{fig:record_flow} 所示，观测命令 \code{cli observe} 与 \code{cli load run} 在单次运行中共享同一记录目录，以 15\,s 固定周期（与 Metrics Server 采集分辨率及 B2 控制周期保持一致）同步采集集群侧事实，按 UTC 时间戳统一落盘三类 JSONL 记录：
+\begin{itemize}
+  \item \textbf{\code{load.jsonl}}（压测端逐窗事实）：记录窗口起止时间、目标到达数、\code{issued}/\code{completed}/\code{unissued}、五类结果细分、三类业务 P50/P95/P99 延迟及真实创建订单数（\code{ordersCreated}）；
+  \item \textbf{\code{cluster.jsonl}}（集群侧逐窗指标）：按 Pod UID 关联并记录各服务的期望/实际/就绪副本数、经窗口差分计算的业务 QPS（已剔除 \code{/health}、\code{/metrics} 等健康检查与监控路由）、PodMetrics CPU/内存用量及逐节点/命名空间预算快照；
+  \item \textbf{\code{events.jsonl}}（归一化事件流）：统一归集 Kubernetes 调度与 Pod 生命周期事件（\code{podLifecycle}）、副本变更事件（\code{scaling}）、异常事件（\code{abnormality}）以及 B2 控制器标准输出的 JSONL 决策日志（\code{decision}）。
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\textwidth]{b_record_flow.png}
+  \caption{统一购物负载生成与集群观测三类 JSONL 记录的流向、口径与对齐架构（来源：B 资料）}
+  \label{fig:record_flow}
+\end{figure}
+
+为防止历史残留或采样异常污染统计分析，观测链路贯彻两项刚性数据纪律：（1）\textbf{事件启动基线}——\code{observe} 启动时先扫描业务与控制命名空间并标记全部历史事件为已见（如自检 \code{HIGHLOAD01} 标记 70 条历史事件、运行期 0 混入），杜绝多次实验串扰；（2）\textbf{缺失不等于零}——当处于首窗口缺少前值差分、新 Pod 刚创建导致 Metrics Server 尚未入库、或容器重启引起计数器重置时，窗口必须显式标注 \code{valid=false} 及具体 \code{reason}，后续分析与绘图脚本仅采纳 \code{valid=true} 样本，对无效窗口留空标注，绝不插值或补零。
+
+\subsection{采集链路自检与 E01 负载忠实性核验}
+正式实验前，B 侧在真机完成全档位自检（\code{HIGHLOAD01}），验证了高并发下 48/48 窗口零漏发、字段字典一致及事件基线有效。表~\ref{tab:load_fidelity} 将 \code{HIGHLOAD01} 自检与正式 E01 三组对照按完全相同的压测与记录口径并列核验，图~\ref{fig:plan_vs_issued} 则展示了计划速率曲线与 E01 三组实测 \code{issuedRate} 的叠加对比。可见三组正式实验均达成 48/48 有效窗口、\code{issued=target=4\,020}、\code{unissued=0}，三条实测发压曲线与理论计划几乎完全重合（ramp 末窗均值 15.40--15.47\,rps 对应窗内 15.38$\rightarrow$16.0\,rps 的线性爬升中值），证明不同控制策略面临了高度一致、无失真的实验输入。
+
+\begin{table}[htbp]
+  \centering
+  \caption{负载与观测工具链自检（\code{HIGHLOAD01}）与正式对照 E01 同口径核验}
+  \label{tab:load_fidelity}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{L{3.2cm} C{2.9cm} C{2.4cm} C{2.4cm} >{\centering\arraybackslash}X}
+    \toprule
+    \textbf{核验指标} & \textbf{HIGHLOAD01（自检）} & \textbf{E01 B0（fixed）} & \textbf{E01 B1（HPA）} & \textbf{E01 B2（autoscaler）} \\
+    \midrule
+    有效窗口数 & 48 / 48 & 48 / 48 & 48 / 48 & 48 / 48 \\
+    \rowcolor{RowAlt}
+    发出 / 完成请求 & 4\,020 / 4\,020 & 4\,020 / 4\,020 & 4\,020 / 4\,020 & 4\,020 / 4\,017 \\
+    未发出请求（\code{unissued}） & 0 & 0 & 0 & 0 \\
+    \rowcolor{RowAlt}
+    异常分类 & 0 & 0 & 0 & 2 timeout + 1 connectError \\
+    \code{completed $-$ issued} & 0 & 0 & 0 & $-3$ \\
+    \rowcolor{RowAlt}
+    真实订单写入 & 402 & 429 & 444 & 438 \\
+    ramp 末窗实测速率（rps） & 15.12 & 15.44 & 15.40 & 15.47 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\textwidth]{b_load_plan_vs_issued.png}
+  \caption{\code{s0-unified} 四阶段计划速率与 E01 三组实测 \code{issuedRate} 对比（三组实测曲线几乎完全重合，来源：B 资料）}
+  \label{fig:plan_vs_issued}
+\end{figure}
+
+% ==============================================================================
+% 5. 共享预算弹性容量控制策略与实现
+% ==============================================================================
+\section{共享预算弹性容量控制策略与实现}
+
+\subsection{B2 自研控制器与原生 CPU HPA（B1）的设计对比}
+针对原生 CPU HPA 在请求型负载与固定预算环境中的两类结构性局限，本团队设计并实现了集群内单副本容量控制器 \code{autoscaler}（B2）。表~\ref{tab:b1_vs_b2} 从输入信号、决策范围、预算约束、冲突处理、异常指标保护及决策可解释性六个维度对比了 B1 与 B2 的核心差异。本质上，B2 将传统的“单服务独立反应式扩容”升级为“双信号驱动、预算先行、冲突可解释的联合容量分配”。
+
+\begin{table}[htbp]
+  \centering
+  \caption{原生 CPU HPA（B1）与自研共享预算容量控制器（B2）机制对比}
+  \label{tab:b1_vs_b2}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\textwidth}{L{2.3cm} L{5.4cm} Y}
+    \toprule
+    \textbf{对比维度} & \textbf{B1 · 原生 CPU HPA} & \textbf{B2 · 自研共享预算控制器} \\
+    \midrule
+    输入信号 & 仅监控单服务 CPU 利用率（目标 60\%） & 服务级 QPS 与 CPU 双信号分别换算副本需求后取最大值，不做任意加权相加 \\
+    \rowcolor{RowAlt}
+    决策范围 & 各服务独立配置 HPA，彼此不感知对方负载 & 单一串行循环联合评估 \code{catalog} 与 \code{carts} \\
+    预算与放置意识 & 不感知配额与节点余量；超额后 Pod 创建被拒或卡在 \code{Pending} & 决策前同步核算命名空间配额与逐节点 CPU/内存余量，先算预算再分配 \\
+    \rowcolor{RowAlt}
+    资源冲突处理 & 无跨服务分配逻辑，仅遗留事件告警 & 保障最低与受保护副本后，按单位副本负载压力迭代水填，并记录缺口与受限原因 \\
+    异常与边界保护 & 沿用默认容错，不防跨策略冲突 & 缺失/过期保持副本、部分无效仅禁缩容、释放资源确认后再复用、租约防双控 \\
+    \rowcolor{RowAlt}
+    观测与可解释性 & 零散 Kubernetes Event & 每周期每服务输出结构化 JSONL 决策记录，完整区分期望副本与就绪副本 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{15\,s 串行控制循环与纯函数架构}
+如图~\ref{fig:b2_cycle} 所示，B2 控制器在集群内以单进程、串行循环方式每 15\,s 执行一次“观察 $\rightarrow$ 决策 $\rightarrow$ 执行 $\rightarrow$ 记录”完整周期，周期之间严格不重叠。适配器层（\code{adapters}）每个正常周期仅发出 6 次轻量级 Kubernetes GET 请求读取节点、全命名空间 Pod、业务配额、目标 Deployment 与 PodMetrics，并逐个抓取已就绪目标 Pod 的业务请求计数器（终止中的 Pod 仍计入资源占用但退出指标采样集合），按 Pod UID 做差分以防止新实例继承旧实例计数。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.92\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{c_cycle.png}
+    \caption{B2 控制器 15\,s 串行决策周期架构}
+    \label{fig:b2_cycle_sub}
+  \end{subfigure}
+  \vspace{0.6em}
+  \begin{subfigure}[b]{0.92\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{c_pipeline.png}
+    \caption{从原始指标到最终目标副本的四步决策流水线}
+    \label{fig:b2_pipeline_sub}
+  \end{subfigure}
+  \caption{B2 容量控制器的串行控制循环与四步决策流水线（来源：C 资料）}
+  \label{fig:b2_cycle}
+\end{figure}
+
+决策核心 \code{core.decision.decide()} 实现为\textbf{零外部 I/O 的纯函数}：不访问网络、文件系统或系统时钟，相同观测快照与历史状态必然产生完全一致的目标副本与决策原因。这一设计不仅使控制器拥有 85 项覆盖扩缩容、配额冲突、节点碎片、指标过期与写入失败的离线单元测试（全仓离线测试 485 项，另加平台集成离线测试 71 项），还使第 6 节的离线参数回放能够直接调用线上真实决策代码。在执行与安全层面，控制器的 ServiceAccount RBAC 仅被授予 \code{catalog} 与 \code{carts} 两个资源的 \code{deployments/scale} 写权限；任一写入失败均视为周期失败并令 \code{/readyz} 返回 HTTP 503；收到 \code{SIGTERM} 后立即停止发起新周期，待在途写入完成后优雅退出。
+
+\subsection{四步决策算法与双视图水填模型}
+设目标服务集合为 $\mathcal{I} = \{\text{catalog}, \text{carts}\}$。在时刻 $t$ 的决策周期内，控制器对每个服务 $i \in \mathcal{I}$ 依次执行图~\ref{fig:b2_pipeline_sub} 所示的四步计算：
+
+\paragraph{步骤一：双信号需求估算与容差死区（输出 \code{candidate}）}
+对每个启用的信号（QPS 与 CPU），先校验有效性及新鲜度（数据龄期 $\Delta t \le T_{\text{stale}} = 45\,\text{s}$）。对有效信号集 $V_i \subseteq \{\text{qps}, \text{cpu}\}$，分别按规划单 Pod 容量 $C_i^{\text{qps}}$ 与 CPU 请求利用率目标 $u_i^{\text{target}} = 0.6$ 换算所需副本数，取较大值作为原始需求 $r_i^{\text{raw}}$：
+\begin{equation}
+  r_i^{\text{qps}} = \frac{\text{QPS}_i}{C_i^{\text{qps}}}, \qquad
+  r_i^{\text{cpu}} = \frac{\text{CPU}_i}{R_i^{\text{cpu}} \cdot u_i^{\text{target}}}, \qquad
+  r_i^{\text{raw}} = \max_{s \in V_i} r_i^s
+\end{equation}
+设当前期望副本数为 $d_i$，容差死区 $\tau = 0.1$。当 $V_i = \varnothing$ 时保持 $\hat{r}_i = d_i$（缺失不视作零流量）；否则按如下规则计算候选副本并钳位至 $[r_i^{\min}, r_i^{\max}] = [1, 4]$：
+\begin{equation}
+  \hat{r}_i =
+  \begin{cases}
+    d_i, & d_i > 0 \ \text{且}\ \left|\dfrac{r_i^{\text{raw}}}{d_i} - 1\right| \le \tau \\[8pt]
+    \left\lceil r_i^{\text{raw}} - \varepsilon \right\rceil, & \text{其他情形}
+  \end{cases}
+\end{equation}
+若仅部分信号有效（$|V_i| < |U_i|$）且 $\hat{r}_i < d_i$，则强制保持 $\hat{r}_i = d_i$（允许依据有效信号扩容，但禁止在盲区下缩容）。记钳位后候选值为 $\tilde{r}_i = \min(\max(\hat{r}_i, r_i^{\min}), r_i^{\max})$。
+
+\paragraph{步骤二：非对称缩容稳定窗口与受保护下限（输出 \code{want} 与 \code{floor}）}
+借鉴 HPA 的抗抖动思想，扩容立即响应，缩容须经 $W = 60\,\text{s}$ 稳定窗口过滤（控制器启动时以当前副本数 $d_i$ 初始化历史队列，防止重启后立即误缩）：
+\begin{equation}
+  w_i =
+  \begin{cases}
+    \tilde{r}_i, & \tilde{r}_i \ge d_i \\
+    \min\!\left(d_i,\ \max_{(t', r') \in H_i(t-W, t]} r'\right), & \tilde{r}_i < d_i
+  \end{cases}
+\end{equation}
+同时计算在后续预算竞争中不可被其他服务回收的受保护下限 $f_i$：默认 $f_i = r_i^{\min}$；若指标不完整，则 $f_i = \max(r_i^{\min}, d_i)$ 且 $w_i \leftarrow \max(w_i, f_i)$；若因稳定窗口暂缓缩容（$w_i > \tilde{r}_i$），则令 $f_i = w_i$，避免预算回收提前打破缩容稳定窗。
+
+\paragraph{步骤三：双视图压力水填共享预算分配（输出 \code{fairShare}）}
+控制器在两个确定性资源视图上运行同一压力水填（water-filling）过程，如算法~\ref{alg:waterfill} 所示。每个资源视图 $\mathcal{S}$ 同时维护命名空间剩余配额 $(Q_{\text{cpu}}, Q_{\text{mem}})$ 与各工作节点剩余资源 $\{(n_{\text{cpu}}^{(k)}, n_{\text{mem}}^{(k)})\}$；尝试放置一个单副本规格为 $(R_i^{\text{cpu}}, R_i^{\text{mem}})$ 的 Pod 时，先检验命名空间配额，再按“最大空闲 CPU 优先、其次最大空闲内存、最后节点名”的启发式规则（模拟 Kubernetes \code{LeastAllocated} 均匀调度）选择可容纳节点，若失败则精确返回受限维度（\code{quota-cpu}、\code{quota-memory}、\code{node-cpu}、\code{node-memory} 或 \code{node-fragmentation}）。
+
+在\textbf{总预算视图 $\mathcal{S}^{\text{total}}$} 中，先把目标服务当前已占用的配额与节点资源归还公共池，优先为两服务扣留不可回收下限 $f_i$，再迭代将每个增量副本分配给当前单位副本负载压力 $p_i(g_i) = \ell_i / g_i$（其中 $\ell_i = r_i^{\text{raw}}$ 若可用，否则取 $w_i$）最大的活跃服务，直至满足需求或全部活跃服务受限于预算，从而求得公平份额 $\text{fair}_i$ 及未满足量 $u_i = \max(0, w_i - \text{fair}_i)$。
+
+\begin{algorithm}[htbp]
+  \caption{B2 控制器双视图压力水填共享预算分配算法}
+  \label{alg:waterfill}
+  \footnotesize
+  \KwIn{服务需求集 $\{w_i, f_i, \ell_i, d_i, R_i^{\text{cpu}}, R_i^{\text{mem}}\}_{i \in \mathcal{I}}$，集群资源快照 $\mathcal{R}$，步长上限 $\Delta_{\text{up}}=2, \Delta_{\text{down}}=1$}
+  \KwOut{各服务公平份额 $\text{fair}_i$、最终目标副本 $\text{final}_i$ 与受限诊断原因}
+  构建总预算视图 $\mathcal{S}^{\text{total}}$（归还目标服务已占配额与节点资源）\;
+  \ForEach{$i \in \mathcal{I}$}{
+    在 $\mathcal{S}^{\text{total}}$ 中为服务 $i$ 预置 $f_i$ 个受保护副本；$g_i \leftarrow f_i$\;
+  }
+  $\mathcal{A} \leftarrow \{i \in \mathcal{I} \mid g_i < w_i\}$\;
+  \While{$\mathcal{A} \neq \varnothing$}{
+    $i^* \leftarrow \arg\max_{i \in \mathcal{A}} (\ell_i / g_i)$ \tcp*{压力相等时按配置序优先}
+    $\text{blk} \leftarrow \mathcal{S}^{\text{total}}.\text{place}(R_{i^*}^{\text{cpu}}, R_{i^*}^{\text{mem}})$\;
+    \eIf{$\text{blk} = \text{None}$}{
+      $g_{i^*} \leftarrow g_{i^*} + 1$；若 $g_{i^*} \ge w_{i^*}$ 则从 $\mathcal{A}$ 移除 $i^*$\;
+    }{
+      记录服务 $i^*$ 的公平份额受限原因 $\text{blk}$，并从 $\mathcal{A}$ 移除 $i^*$\;
+    }
+  }
+  $\text{fair}_i \leftarrow g_i\ (\forall i \in \mathcal{I})$\;
+  构建当前空闲视图 $\mathcal{S}^{\text{now}}$（保留在途与终止中 Pod 占用，并扣除已承诺未调度及未创建 Pod）\;
+  对各服务计算本轮扩容上限 $U_i = \max(d_i, \min(\text{fair}_i, d_i + \Delta_{\text{up}}))$，在 $\mathcal{S}^{\text{now}}$ 上从 $d_i$ 出发执行同等水填得 $\text{up}_i$\;
+  \ForEach{$i \in \mathcal{I}$}{
+    若 $\text{fair}_i < d_i$，则 $\text{final}_i \leftarrow \max(\text{fair}_i, d_i - \Delta_{\text{down}})$；否则 $\text{final}_i \leftarrow \text{up}_i$\;
+  }
+  \Return $\{(\text{fair}_i, \text{final}_i, \text{reasons}_i)\}_{i \in \mathcal{I}}$\;
+\end{algorithm}
+
+\paragraph{步骤四：限步执行与资源释放后再复用（输出 \code{final}）}
+在\textbf{当前空闲视图 $\mathcal{S}^{\text{now}}$} 中，控制器保留所有运行中与正在终止（\code{terminating}）的 Pod 占用，同时预先扣除已创建但未调度（\code{created - scheduled}）及期望尚未创建（\code{desired - created}）的副本额度，随后对需要扩容的服务以 $\Delta_{\text{up}} = 2$ 为上限执行第二轮水填，而缩容服务每轮最多缩减 $\Delta_{\text{down}} = 1$ 个副本。这一双视图机制保证了“让位安全”：当某服务缩容为另一服务腾出预算时，后者的实际扩容会被推迟（记为 \code{deferredReplicas}），直到终止中 Pod 真正释放配额与节点内存后才执行，避免提前下发导致短暂 \code{Pending}。
+
+\subsection{安全保护规则与 16\,rps 峰值水填算例}
+表~\ref{tab:safety_rules} 汇总了控制器针对监控异常、资源读取失败及停机场景的安全保护规则，所有条款均已通过离线单元测试验证。
+
+\begin{table}[htbp]
+  \centering
+  \caption{B2 控制器异常指标、资源让位与运行可靠性保护规则}
+  \label{tab:safety_rules}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{L{4.0cm} Y}
+    \toprule
+    \textbf{异常或边界场景} & \textbf{控制器确定性行为} \\
+    \midrule
+    全部指标缺失、无效或过期（$>45\,\text{s}$） & 保持当前副本数，将受保护下限提升至 $d_i$，禁止预算竞争回收该服务副本 \\
+    \rowcolor{RowAlt}
+    部分指标无效（如仅 CPU 或仅 QPS 有效） & 允许依据有效信号扩容，但强制禁止缩容（\code{scale-down blocked}） \\
+    集群资源快照读取失败 & 跳过本周期全部写入，保持现场不变并记录故障原因 \\
+    \rowcolor{RowAlt}
+    跨服务让位扩容 & 终止中 Pod 仍计入 $\mathcal{S}^{\text{now}}$ 占用，待资源实际释放后才下发另一服务扩容 \\
+    任一服务 \code{scale} 写入失败 & 标记本轮失败，不刷新 \code{lastSuccessAt}，\code{/readyz} 返回 503 直到后续周期恢复 \\
+    \rowcolor{RowAlt}
+    收到 \code{SIGTERM} 停机信号 & 停止新决策，等待在途写入完成，未发出写入记为 \code{skipped} 后退出 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+图~\ref{fig:waterfill} 给出了 16\,rps 峰值（离线回放口径：\code{catalog} $r^{\text{raw}} = 39.2/10 = 3.92$、\code{carts} $r^{\text{raw}} = 17.3/6 = 2.88$，需求 \code{want} = 4+3，共享可用内存 2\,496\,MiB）下的真实逐个水填计算过程：起点先保底 1+1（已用 768\,MiB），随后按每副本压力依次向 \code{catalog}（3.92 vs 2.88）、\code{carts}（1.96 vs 2.88）、\code{catalog}（1.96 vs 1.44）、\code{carts}（1.31 vs 1.44）交替分配至 3+3（已用 2\,304\,MiB）；此时仅余 192\,MiB，\code{catalog} 第 4 副本需要 256\,MiB（总计 2\,560\,MiB $>$ 2\,496\,MiB），控制器立即停止分配而非硬扩制造 \code{Pending}，并将 \code{fairShare=3}、\code{unmetReplicas=1}、\code{limitedBy="quota-memory"} 写入该周期的 JSONL 决策日志，供 \code{observe} 归一与事后审计。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{c_waterfill.png}
+  \caption{16\,rps 峰值下 \code{catalog} 与 \code{carts} 共享内存水填分配算例（真实决策代码输出，来源：C 资料）}
+  \label{fig:waterfill}
+\end{figure}
+
+% ==============================================================================
+% 6. S0 单副本容量标定与参数冻结
+% ==============================================================================
+\section{S0 单副本容量标定与参数冻结}
+
+\subsection{单副本阶梯探测与瓶颈定位}
+控制器的单 Pod 容量参数 \code{qpsPerPod} 绝不能凭经验拍脑袋设定，必须在与正式实验相同的本地集群与固定资源规格下通过实测标定（实验编号 \code{S0-1219}，标定数据不作为策略效果证据）。标定采用 \code{fixed} 模式、\code{catalog} 与 \code{carts} 各 1 副本、每次探测前 \code{cli restore} 清空初态，使用与正式实验相同的 70:20:10 混合购物负载与 15\,s 窗口，分两轮执行阶梯探测：探测 A 覆盖 1$\rightarrow$4$\rightarrow$8$\rightarrow$12$\rightarrow$16$\rightarrow$24$\rightarrow$32\,rps（各 30\,s）；在修复执行器并发检查逻辑（PR \#27）后，探测 C 覆盖 40$\rightarrow$48$\rightarrow$56$\rightarrow$64\,rps 饱和区。
+
+实测结果汇总于表~\ref{tab:s0_probe} 与图~\ref{fig:s0_capacity}。可以清晰观察到三个容量分区：（1）\textbf{健康低延迟区（$\le 24$\,rps）}：\code{catalog} 实际承载 60--70\,QPS、\code{carts} 承载 35--40\,QPS，浏览 P95 保持在 13--58\,ms，加购 44--108\,ms，下单 180--472\,ms，全程 0 错误；（2）\textbf{延迟抬升拐点（32\,rps）}：虽仍保持 0 错误，但浏览与加购 P95 分别跃升至 136--551\,ms 与 221--542\,ms；（3）\textbf{服务排队饱和区（目标 40--64\,rps）}：有效吞吐停滞在 31.4--34.0\,rps，P50 延迟进入秒级（下单达 4.16--5.37\,s）。值得注意的是，即便在 32\,rps 拐点，\code{catalog} 与 \code{carts} 的实测 CPU 也仅为 54--59\,m 与 90--116\,m（远低于 256\,m 请求量），内存 17\,MiB / 311\,MiB，工作节点 CPU 利用率仅约 0.52/2 核，DNS 查询耗时 0.16--0.7\,ms。这从实测层面证实：本商城的瓶颈来自服务内部请求排队而非计算或内存耗尽，因此正式负载峰值定在 16\,rps（低延迟健康区内）可排除服务过载崩塌对策略评价的干扰。
+
+\begin{table}[htbp]
+  \centering
+  \caption{S0 单副本固定资源下的实测容量参考分区（统一 mix 70:20:10，15\,s 窗口）}
+  \label{tab:s0_probe}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{L{2.2cm} L{2.7cm} L{3.3cm} Y C{1.5cm}}
+    \toprule
+    \textbf{容量分区} & \textbf{总流量（rps）} & \textbf{单副本实测 QPS} & \textbf{延迟表现（browse / cart / checkout）} & \textbf{错误/超时} \\
+    \midrule
+    健康区间 & $\le 24$（含 16\,rps 峰值） & catalog 60--70、carts 35--40 & P95：13--58 / 44--108 / 180--472\,ms & 0 \\
+    \rowcolor{RowAlt}
+    延迟抬升拐点 & 32 & catalog 79--82、carts 39--44 & P95：136--551 / 221--542 / 524--607\,ms & 0 \\
+    饱和上限（探测 C） & 目标 40--64，有效 31.4--34.0 & catalog 88--97、carts 41--51 & P50：1.13--1.33 / 1.50--2.02 / 4.16--5.37\,s & 0 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.90\textwidth]{s0_capacity.png}
+  \caption{S0 单副本标定下三类购物请求的 P95 延迟与总请求速率关系（D 实测，来源：本组实测图）}
+  \label{fig:s0_capacity}
+\end{figure}
+
+\subsection{离线回放选参、规划容量冻结与 HPA 基线口径}
+如果直接把单副本健康上限（60--70 / 35--40\,QPS）填作 \code{qpsPerPod}，则在 16\,rps 负载下两服务需求始终停留在 1+1，无法检验弹性扩容与共享预算冲突。为此，本文明确区分“单副本物理极限”与“\textbf{规划容量}（单 Pod 计划承载的 QPS 目标）”，将 D 实测各档 QPS 输入线上真实决策代码 \code{core.decision.decide()} 对整条 \code{s0-unified} 曲线进行离线回放，横向比较三组候选参数（见表~\ref{tab:s0_candidates}）：
+
+\begin{table}[htbp]
+  \centering
+  \caption{三组 \code{qpsPerPod} 候选参数在 \code{s0-unified}（1$\rightarrow$6$\rightarrow$16\,rps）下的离线回放对比}
+  \label{tab:s0_candidates}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{C{3.2cm} Y C{2.3cm}}
+    \toprule
+    \textbf{候选参数（catalog / carts）} & \textbf{16\,rps 峰值下的离线回放行为} & \textbf{选型结论} \\
+    \midrule
+    \code{50 / 30}（开发占位值） & 全程需求恒为 1+1，不触发扩容与预算冲突，三组对照无差异 & 淘汰 \\
+    \rowcolor{RowAlt}
+    \code{13 / 7}（折中候选） & 贴近实测 QPS 占比叠加 10\% 容差后，16 个 ramp 周期内常出现 0 次冲突，冲突不稳定 & 淘汰 \\
+    \textbf{\code{10 / 6}（健康下界 $\approx 1/6$）} & 6\,rps 阶跃期双服务齐扩至 2+2；ramp 末段需求 4+3=7 $>$ 预算 3+3=6，稳定冲突 4--8 周期；recover 约 75--90\,s 回 1+1 & \textbf{采用并冻结} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+最终，团队于 2026 年 12 月 20 日（commit \code{cccd74a}）将 \pathcode{course/deploy/control/autoscaler/params.json} 中的规划容量正式冻结为 \code{catalog = 10}、\code{carts = 6}（约为实测健康下界的 $1/6$，两服务保持相同折算比例），其余策略参数冻结为：\code{intervalSeconds=15}、\code{tolerance=0.1}、\code{staleSeconds=45}、\code{scaleUp.maxStep=2}、\code{scaleDown.maxStep=1}、\code{stabilizationSeconds=60}、\code{replicas $\in$ [1, 4]}、\code{cpuTargetUtilization=0.6}。
+
+对于 B1 对照组的原生 CPU HPA，团队经 S0 数据核查后决定\textbf{保持默认目标利用率 60\%（154\,m）不作人为调低}：在 16\,rps 峰值下，单副本实测最高 CPU 仅约 \code{catalog} 28\,m、\code{carts} 83\,m，远低于含 10\% 容差后的触发线（$>169$\,m）；若强行将 HPA 目标降至 10\% 以迫使 \code{catalog} 扩容，将引入显著噪声并违背合理 CPU HPA 基线语义。因此预期 B1 在本负载下不触发扩容，其原生 HPA 功能本身已由 T01 的专用诊断场景单独验证。
+
+% ==============================================================================
+% 7. E01 正式对照实验设计与核心结果分析
+% ==============================================================================
+\section{E01 正式对照实验设计与核心结果分析}
+
+\subsection{实验矩阵与跨组一致性校验}
+正式三组对照实验（编号 \code{E01}，时间 2026-12-19 19:00--20:17 UTC，即北京时间 2026-12-20 03:00--04:17）由 D 在同一套本地三节点 kind 集群上经 \code{python -B -m experiments run --matrix experiments/plans/modes.json} 串行执行。每组启动前均自动调用 \code{cli restore} 清空三类后端数据并回到干净 \code{fixed} 基线，再经 \code{cli deploy <mode>} 完成模式切换与控制权核验，随后同步运行 \code{cli observe} 与 \code{cli load run} 完成 48 窗采集。
+
+B0 与 B1 一次通过完整矩阵运行；B2 在前两次尝试中均在回落缩容瞬间因压测执行器建连挂起导致单窗超时（47/48 有效），被评测层自动判定为 \code{capture\_incomplete} 并如实留档拒绝（不覆盖删除失败现场）。完成第 8.3 节所述的执行器总时限修复（commit \code{60f84cd}）后，按同条件单独重跑 B2（\code{E01-b2r2}）获得 48/48 有效窗口。表~\ref{tab:e01_identity} 列出了三组归档的部署身份摘要，联合校验 \code{manifest.validate([B0, B1, B2])} 全部通过且配置漂移 \code{detect\_drift=[]}，确证三组在商城版本（\code{v1.6.3}）、单平台镜像摘要（\code{sha256:d479627f…}）、负载计划与节点预算上严格一致。
+
+\begin{table}[htbp]
+  \centering
+  \caption{E01 正式对照三组实验部署身份与跨组一致性校验登记表}
+  \label{tab:e01_identity}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{C{1.3cm} C{1.8cm} L{3.1cm} Y Y}
+    \toprule
+    \textbf{实验组} & \textbf{运行模式} & \textbf{采集起止（UTC）} & \textbf{\code{paramsSha256}（前 16 位）} & \textbf{\code{manifestSha256}（前 16 位）} \\
+    \midrule
+    B0 & \code{fixed} & 19:00:04--19:12:04 & \code{217b67d8f8124455…} & \code{1daf9e2254573230…} \\
+    \rowcolor{RowAlt}
+    B1 & \code{hpa} & 19:14:13--19:26:12 & \code{336c6ea22326716c…} & \code{dd2938363c9c1a10…} \\
+    B2 & \code{autoscaler} & 20:04:58--20:16:57 & \code{76da0abaf14546fe…} & \code{d40fc0a24a9c81e9…} \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{2pt}
+  {\scriptsize 注：三组共用商城版本 \code{v1.6.3}、镜像 \code{sha256:d479627f0a8aeb37…}、发压位置 \code{deployment/checkout} 与冻结计划 \code{s0-unified.json}。}
+\end{table}
+
+\subsection{三组核心实验结果总览}
+表~\ref{tab:e01_overview} 与图~\ref{fig:e01_latency} 汇总了 E01 三组对照的业务吞吐、可靠性、副本动态、资源峰值与渐增阶段延迟表现。
+
+\begin{table}[htbp]
+  \centering
+  \caption{E01 正式三组对照核心业务与容量指标总览（48 窗 $\times$ 15\,s，\code{s0-unified}）}
+  \label{tab:e01_overview}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.16}
+  \begin{tabularx}{\textwidth}{L{4.2cm} C{3.1cm} C{3.1cm} >{\centering\arraybackslash}X}
+    \toprule
+    \textbf{评价维度与指标} & \textbf{B0 固定副本} & \textbf{B1 CPU HPA} & \textbf{B2 自研控制器} \\
+    \midrule
+    有效负载窗口 & 48 / 48 & 48 / 48 & 48 / 48 \\
+    \rowcolor{RowAlt}
+    发出 / 成功请求 & 4\,020 / 4\,020 & 4\,020 / 4\,020 & 4\,020 / 4\,017 \\
+    超时 / 连接错误 / 4xx / 5xx & 0 / 0 / 0 / 0 & 0 / 0 / 0 / 0 & 2 / 1 / 0 / 0 \\
+    \rowcolor{RowAlt}
+    未发出请求（\code{unissued}） & 0 & 0 & 0 \\
+    真实订单创建数 & 429 & 444 & 438 \\
+    \rowcolor{RowAlt}
+    \code{catalog} 副本范围 & 1 恒定 & 1 恒定 & 1$\rightarrow$2$\rightarrow$3$\rightarrow$4$\rightarrow$1 \\
+    \code{carts} 副本范围 & 1 恒定 & 1 恒定 & 1$\rightarrow$2$\rightarrow$3$\rightarrow$2$\rightarrow$3$\rightarrow$2$\rightarrow$1 \\
+    \rowcolor{RowAlt}
+    \code{catalog} 峰值 QPS / CPU / 内存 & 45.2 / 34.3\,m / 17.5\,Mi & 42.9 / 32.1\,m / 17.5\,Mi & 43.3 / 35.5\,m / 65.6\,Mi \\
+    \code{carts} 峰值 QPS / CPU / 内存 & 24.7 / 61.3\,m / 282.1\,Mi & 23.3 / 57.2\,m / 285.4\,Mi & 20.9 / 726.7\,m\textsuperscript{*} / 781.6\,Mi \\
+    \rowcolor{RowAlt}
+    预算冲突周期数 & --- & --- & 11（周期 13, 15, 29--31, 33--38） \\
+    回落恢复 1+1 耗时 & --- & --- & 约 100\,s \\
+    \rowcolor{RowAlt}
+    ramp P95 中位（浏览/加购/下单） & 27.5 / 54.5 / 172\,ms & 26.0 / 51.5 / 187\,ms & 31.5 / 78.0 / 204\,ms \\
+    ramp P95 最大（浏览/加购/下单） & 59 / 131 / 467\,ms & 61 / 101 / 558\,ms & 893 / 1\,260 / 2\,603\,ms \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{2pt}
+  {\scriptsize \textsuperscript{*}注：B2 组 \code{carts} 峰值 CPU 726.7\,m 出现在新 JVM 容器启动冷启动瞬态多副本叠加期间；稳态单副本 CPU 仍处于低位。}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.86\textwidth]{e01_latency.png}
+  \caption{E01 渐增阶段（6$\rightarrow$16\,rps，16 个 ramp 窗口）三类请求的 P95 延迟中位数对比}
+  \label{fig:e01_latency}
+\end{figure}
+
+从总览结果可以提炼出三项直接实证结论：
+\begin{enumerate}
+  \item \textbf{B0 与 B1 在行为上完全等价，印证了纯 CPU 策略在请求型负载下的盲区}：B0 与 B1 均实现了 4\,020/4\,020 零错误且全程零扩缩容事件。B1 实测服务级峰值 CPU 为 \code{catalog} 32.1\,m、\code{carts} 57.2\,m，仅为 HPA 目标阈值 154\,m 的 20.8\% 与 37.1\%，完全验证了第 6 节的理论预测——在请求到达率激增而 CPU 消耗温和的电商业务中，依赖单一 CPU 指标的原生 HPA 无法感知容量规划压力。
+  \item \textbf{B2 成功按规划容量动态扩容、显式暴露预算冲突并平稳回落}：在相同负载下，B2 累计执行 49 个决策周期、触发 12 次合法伸缩动作（两服务各 6 次），在 6\,rps 阶段迅速扩容，在 6$\rightarrow$16\,rps 阶段将 \code{catalog} 扩至 4 副本、\code{carts} 调节于 2--3 副本之间，并完整记录了 11 个预算受限周期，未产生任何 Pod 卡死或配额报错；进入回落阶段后在约 100\,s 内逐级恢复至 1+1 初始状态。
+  \item \textbf{动态扩容伴随真实的过渡期尾部延迟代价}：从图~\ref{fig:e01_latency} 可见，由于 16\,rps 峰值仍处于单副本低延迟健康区内，三组在 ramp 阶段的 P95 延迟中位数较为接近（浏览 27.5 / 26.0 / 31.5\,ms，加购 54.5 / 51.5 / 78.0\,ms，下单 172 / 187 / 204\,ms）；但 B2 在新副本启动冷启动（尤其是 Java 编写的 \code{carts} 容器类加载与 JIT 预热）及节点 CPU 瞬时竞争期间，ramp 过渡窗最大 P95 出现明显尖峰（893 / 1\,260 / 2\,603\,ms）。本文如实报告这一过渡成本，不虚构在未过载区间内“扩容必然降低绝对延迟”的伪收益。
+\end{enumerate}
+
+\subsection{B2 全过程扩缩容时间线与 11 个预算冲突周期}
+图~\ref{fig:e01_replicas} 呈现了 B2 组自负载起点起 720\,s 内的两服务就绪副本演化曲线及 11 个红色预算冲突周期标记。结合 \code{events.jsonl} 中的精确 UTC 伸缩记录，其动态轨迹可清晰划分为四个阶段：
+\begin{itemize}
+  \item \textbf{基线保持（0--120\,s）}：1\,rps 负载下两服务均稳态维持 1+1，无多余动作。
+  \item \textbf{阶跃扩容与初期波动（120--300\,s）}：负载在 120\,s 跃升至 6\,rps 后，控制器于 20:07:25Z 同步触发 \code{catalog} 1$\rightarrow$2 与 \code{carts} 1$\rightarrow$2（\code{carts} 因容器启动耗时，就绪晚于 \code{catalog} 约一个采样窗）；20:07:55Z \code{carts} 因新旧实例过渡期 QPS 瞬时高估短暂扩至 3（并引发周期 13、15 两次早期预算冲突），待稳定窗到期后于 20:09:25Z 回落至 2。
+  \item \textbf{渐增冲突（300--540\,s）}：随流量线性爬升至 16\,rps，20:11:10Z \code{catalog} 扩至 3，20:11:25Z \code{carts} 扩至 3；在需求持续攀升的周期 29--31 与 33--38（共 9 个连续冲突周期）中，\code{carts} 需求达 3--4 副本却受限于 \code{quota-memory} 或 \code{node-memory} 被压制在 2 副本（20:12:25Z 3$\rightarrow$2），同时单副本内存更轻的 \code{catalog} 于 20:12:40Z 获配第 4 副本，形成 4+2 的高峰稳态格局。统计全部 11 个冲突周期的受限原因，均指向 \code{carts} 缺 1--2 副本，其中 \code{node-memory} 占 7 次（缺 1 副本 4 次、缺 2 副本 3 次），\code{quota-memory} 占 4 次（缺 1 副本 3 次、缺 2 副本 1 次）。
+  \item \textbf{平稳回落（540--720\,s）}：540\,s 负载回落至 1\,rps 后，60\,s 稳定窗口有效拦截了瞬时回撤；随后控制器按每轮缩容 $\le 1$ 的限步规则，在 20:15:10Z 同步将 \code{carts} 2$\rightarrow$1、\code{catalog} 4$\rightarrow$3，并于 20:15:25Z（3$\rightarrow$2）与 20:15:40Z（2$\rightarrow$1）完成逐级降档，距回落起点约 100\,s 全部归位 1+1。
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\textwidth]{e01_replicas.png}
+  \caption{E01 正式实验 B2 组全过程就绪副本数演化与 11 个预算冲突周期时间线（对照 B0/B1 全程 1+1 恒定）}
+  \label{fig:e01_replicas}
+\end{figure}
+
+\subsection{离线回放预测与真实集群实跑的差异剖析}
+将第 6 节离线回放预测与 E01 真实集群的决策轨迹并置对比（如图~\ref{fig:replay_vs_real} 与表~\ref{tab:replay_vs_real} 所示），可以发现两者在宏大方向上高度一致（阶跃扩容 $\rightarrow$ 渐增稳定冲突 $\rightarrow$ 稳定窗后平稳回落），但真实集群显著改写了三项关键细节：
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.86\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{c_replay.png}
+    \caption{离线回放预测：四阶段负载与两服务堆叠目标副本（来源：C 资料）}
+    \label{fig:replay_sub}
+  \end{subfigure}
+  \vspace{0.5em}
+  \begin{subfigure}[b]{0.86\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{e01_conflict.png}
+    \caption{E01 真实集群实测：两服务需求 \code{want}、公平份额 \code{fairShare} 与最终副本 \code{final}}
+    \label{fig:real_conflict_sub}
+  \end{subfigure}
+  \caption{离线回放预测与 E01 真实集群容量分配与冲突周期对比}
+  \label{fig:replay_vs_real}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{离线回放预测与 E01 真实集群实跑结果差异对比}
+  \label{tab:replay_vs_real}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.16}
+  \begin{tabularx}{\textwidth}{L{2.5cm} L{3.6cm} L{3.8cm} Y}
+    \toprule
+    \textbf{对比维度} & \textbf{离线回放预测} & \textbf{E01 真实集群实跑} & \textbf{差异根因} \\
+    \midrule
+    峰值公平份额 & 3+3（\code{catalog} 缺 1） & 多为 4+2（\code{carts} 缺 1--2） & 单节点内存余量放不下第 3 个 512\,MiB \code{carts}，但放得下 256\,MiB \code{catalog} \\
+    \rowcolor{RowAlt}
+    预算冲突周期 & 4--8 个周期 & 11 个周期（含 2 个早期） & 节点内存碎片叠加 Pod 集合切换期的瞬时 QPS 采样偏高 \\
+    回落恢复耗时 & 约 75--90\,s & 约 100\,s & 真实 4 副本需三轮逐级缩容（4$\rightarrow$3$\rightarrow$2$\rightarrow$1）与采样对齐相位差 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+深入分析可见，两类物理机制造成了上述偏差：第一，\textbf{节点级内存装箱效应}——离线回放假设节点资源池完全平滑无碎片，因此 2\,496\,MiB 共享内存可对称容纳 3+3（2\,304\,MiB）；而在真实双工作节点集群中，固定服务与存储后端（如 DynamoDB、PostgreSQL、Redis）已非对称占用两节点内存，当其中一个节点剩余内存介于 256\,MiB 与 512\,MiB 之间时，算法~\ref{alg:waterfill} 在节点放置检查中判定无法安置第 3 个 512\,MiB 的 \code{carts} Pod（返回 \code{node-memory}），转而将剩余额度分配给仅需 256\,MiB 的第 4 个 \code{catalog} Pod，形成真实的 4+2 分配。第二，\textbf{实例集合变化期的瞬时 QPS 偏高}——在 6\,rps 阶跃期新 Pod 刚刚就绪并入采样集合的窗口内，旧 Pod 计数器差分与新 Pod 初始基线交错叠加，造成周期 13 与 15 对 \code{carts} 需求的短暂高估（类似现象在短计划演示中亦被复现）。这一对比证明：离线回放极具参数筛选效率，但只有真机实跑才能暴露真实调度装箱与指标时序的复杂交互，二者构成不可或缺的互补验证体系。
+
+% ==============================================================================
+% 8. 单服务请求连续性配套验证与工程闭环
+% ==============================================================================
+\section{单服务请求连续性配套验证与工程闭环}
+
+\subsection{T04 独立基线与 \code{carts} 优雅退出修正对照}
+作为容量管理主线的配套工程验证（不另立第二项独立算法创新），本文选定状态经 DynamoDB 共享且贯穿加购/结算核心链路的 \code{carts} 作为单服务连续性验证对象。在 \code{fixed} 模式下，利用 \code{experiments continuity-scenario} 在持续发压（\code{smoke.json}，8 窗 $\times$ 15\,s）的第 +35\,s 与 +75\,s 分别通过 \code{cli scale} 触发 C1 扩容（1$\rightarrow$2）与 C2 缩容（2$\rightarrow$1），对比生命周期修正前后的行为（实验归档 \code{20261215-continuity-baseline}）：
+
+\begin{table}[htbp]
+  \centering
+  \caption{T04 单服务（\code{carts}）扩缩容连续性基线与 \code{preStop} 修正前后对照}
+  \label{tab:t04_continuity}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{L{3.1cm} C{2.2cm} C{2.3cm} Y}
+    \toprule
+    \textbf{配置与运行} & \textbf{有效窗口} & \textbf{发出 / 成功} & \textbf{C1 扩容接流与 C2 缩容退出实测现象} \\
+    \midrule
+    基线 \code{T04-BASE} / \code{BASE2}（无 \code{preStop}） & 7 / 8（两次均 w5 失效） & w5 无有效计数 & C1 新 Pod 接流正常、0 错误；C2 缩容瞬间触发的 w5 执行器 70\,s 超时挂起，后续窗口被顺延，\code{consistent=false} \\
+    \rowcolor{RowAlt}
+    修正版 \code{T04-FIX}（\code{preStop sleep 10}） & \textbf{8 / 8} & \textbf{182 / 182}（0 错误，20 订单） & C1 新 Pod 约 +19.4\,s（15\,s 采样上界）就绪并成功接流（窗内 6 次）；C2 缩容窗口 w5 达成 52/52 零失败，被删 Pod 于 +24.4\,s 平稳退出 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+针对基线两次在 C2 缩容窗口稳定复现的 70\,s 超时现象，实机排查定位出双重根因：首先，缩容删除 \code{carts} Pod 时，容器进程立即退出而 \code{kube-proxy} 摘除服务后端端点存在短暂异步传播延迟，部分新建请求仍被路由至已销毁 Pod IP；其次，压测执行器使用的 Node.js \code{http.request} 中 \code{req.setTimeout()} 仅在 TCP 连接建立后生效，面对不可达 IP 的建连阶段会持续挂起超过 48\,s，直接触发外层 \code{kubectl exec} 70\,s 窗口超时。据此，团队在 Kustomize 覆盖中为 \code{carts} 容器增加最小必要修正 \code{lifecycle.preStop.exec: ["sh", "-c", "sleep 10"]}（\code{overlays/local/lifecycle.yaml}），使容器在收到删除信号后保持监听 10\,s，等待 \code{kube-proxy} 完成端点摘除后再接收 \code{SIGTERM} 优雅退出。如表~\ref{tab:t04_continuity} 所示，修正后 \code{T04-FIX} 在完全相同条件下实现 8/8 窗口有效、182/182 零失败、C2 窗口 52/52 全成功，验证了优雅退出缓冲对缩容交接的直接保护效果，并被冻结沿用至全部 E01 三组正式对照。
+
+\subsection{B2 正式实验中的连续性联合归因}
+在 E01 的 B2 组运行中，\code{experiments continuity-analyze} 对控制器自动触发的 \code{carts} 与 \code{catalog} 各 6 次伸缩事件进行了窗口级归因分析。如图~\ref{fig:e01_failures} 所示，在全部 48 个负载窗口中，有 46 个窗口保持严格 0 失败（包括整个 6\,rps 阶跃扩容期、6$\rightarrow$16\,rps 渐增冲突期以及前 5 次 \code{carts} 扩缩容切换）；仅在回落末段最后一次缩容瞬间，窗口 40（20:15:01--20:15:16Z，对应 \code{carts} 2$\rightarrow$1 与 \code{catalog} 4$\rightarrow$3）出现 2 次 \code{timeout}，窗口 42（20:15:31--20:15:45Z，对应 \code{catalog} 2$\rightarrow$1）出现 1 次 \code{connectError}。全过程总成功率达 $4\,017 / 4\,020 = 99.93\%$，\code{carts} 末段 7 窗归因错误率为 $1/105 = 0.0095$，其余各段及 \code{catalog} 已测完整区间错误率均为 0，且无任何无效窗口。这说明 \code{preStop} 有效消除了 \code{carts} 大多数扩缩容切换风险，而未配置 \code{preStop} 的 \code{catalog} 及极少数在途长连接在最终缩容瞬间仍存在极低概率（$<0.1\%$）的瞬态失败。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.90\textwidth]{e01_failures.png}
+  \caption{E01 正式实验 B2 组 48 个窗口的失败请求分布（仅缩容瞬间窗 40、窗 42 共 3 次瞬态失败，其余 46 窗零失败）}
+  \label{fig:e01_failures}
+\end{figure}
+
+\subsection{关键工程缺陷与可重复性闭环修复}
+高可信度的系统实验离不开诚实的故障留档与工程闭环。在从开发联调迈向 E01 正式冻结的过程中，评测层先后拦截并推动团队完成了五项关键工程修复（见表~\ref{tab:eng_fixes}）。最具代表性的是 B2 前两次正式尝试均因缩容期建连挂起导致 47/48 窗口有效而被自动拒绝：尽管 \code{carts} 已配置 \code{preStop}，但 \code{catalog} 缩容或极端时序下的建连黑洞仍会令未设建连总时限的 Node.js 执行器无法退出而拖死整个 15\,s 窗口。在 commit \code{60f84cd} 中，团队为每个 HTTP 请求补充了覆盖 TCP 建连阶段的 \code{timeoutMs+100} 硬定时销毁并在 stdout 刷新后显式调用 \code{process.exit(0)}，使这 3 次瞬态失败被精确归类为合规的 \code{timeout}/\code{connectError} 计数而非拖死整个采样窗口，最终实现 B2 第三次运行 48/48 窗口全部通过。
+
+\begin{table}[htbp]
+  \centering
+  \caption{项目实施期间暴露并完成闭环修复的关键工程问题汇总}
+  \label{tab:eng_fixes}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{L{2.6cm} L{4.3cm} Y C{1.7cm}}
+    \toprule
+    \textbf{工程问题} & \textbf{现象与根因} & \textbf{闭环修复措施} & \textbf{提交证据} \\
+    \midrule
+    缩容建连挂起拖死窗口 & \code{req.setTimeout} 在 TCP 建连期不生效，导致 B2 前两次尝试 47/48 窗口被拒 & 每请求增设 \code{timeoutMs+100} 总时限强拆 socket，stdout 刷新后显式 \code{process.exit(0)} & \code{60f84cd} \\
+    \rowcolor{RowAlt}
+    高并发排程提前中止 & 达 \code{maxConcurrency=64} 时检查时机偏晚，可能影响后续发压窗口完整性 & 提前在单次流程排程点判定并发上限，满载显式记 \code{unissued} 并继续计划 & PR \#27 \\
+    扩缩容过渡窗误判缺失 & 新 Pod 指标未入库期间 \code{partial=true} 导致 \code{check\_coverage} 报采集不全 & 放宽允许 Pod UID 完整的 \code{partial} 过渡窗参与覆盖判定，同时仍要求发压期至少一次双目标完整采样 & \code{ef5c787} \\
+    \rowcolor{RowAlt}
+    观测首 tick 零长窗 & 采集器启动首轮边界计算出现零时长窗口异常 & 修正首轮采样时间边界与差分基线状态机 & \code{ece4fb1} \\
+    \code{carts} 缩容端点异步 & 无 \code{preStop} 时 C2 缩容流量落入已销毁 Pod IP & 为 \code{carts} 增加 \code{preStop sleep 10} 并在 E01 三组统一冻结 & \code{1daf9e22} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ==============================================================================
+% 9. 讨论、局限性与团队分工
+% ==============================================================================
+\section{讨论、局限性与团队分工}
+
+\subsection{实验边界与已知局限性}
+秉持实证与客观原则，本文结论严格限定于本期固定预算与统一四阶段购物负载下实际观察到的系统行为，以下五项边界与局限须明确交代（与项目主线 \code{TEAM.md} 保持同步）：
+\begin{enumerate}
+  \item \textbf{B1 不扩容的场景边界}：E01 中 B1 恒定 1+1 是由当前请求驱动型负载的温和 CPU 特征所致，绝不代表 Kubernetes 原生 CPU HPA 全面失效（HPA 在 CPU 密集型负载下的扩容能力已由 T01 诊断场景单独验证）。
+  \item \textbf{统计重复度与容量标定范围}：S0 容量参考取自单机单副本探测，未覆盖多副本线性扩展系数；E01 正式对照按课程实验方案每组完整执行一轮（48 窗、4\,020 请求），后续可补充多轮重复以给出延迟与冲突周期的置信区间。
+  \item \textbf{过渡期尾部延迟与早期误冲突}：B2 扩容期间存在 JVM 冷启动引起的过渡窗尾部延迟抬升（最大 2\,603\,ms）；此外，新旧 Pod 集合切换瞬间的计数器并入造成 2 个早期误冲突周期，后续可通过“Pod 集合变化感知的加权/平滑 QPS 估计”进一步消除。
+  \item \textbf{资源占用与云计费的区分}：由于本研究遵循固定节点与固定预算前提，本文不以低负载期副本回收带来的资源占用下降直接宣称等价于云端账单节省。
+  \item \textbf{待补验证的工程项}：受限于项目周期，16\,GB 宿主机复现、Windows 整机重启后的自动恢复以及完整平台集成 8 场景的最终回归尚未在冻结镜像后全量重跑，且 \code{T02\_字段字典.md} 内容虽已与代码核对一致，尚待补齐文档层的最终冻结状态标记，均列为后续完善项。
+\end{enumerate}
+
+\subsection{团队成员分工与贡献}
+本项目由四人小组协同完成，代码空间按目录所有权严格解耦，并通过统一接口契约与正式实验排期实现高效集成。各成员具体职责与主要交付成果如表~\ref{tab:team} 所示（与答辩演示 v4 第 4 页保持一致）。
+
+\begin{table}[htbp]
+  \centering
+  \caption{第十组成员分工与主要交付成果}
+  \label{tab:team}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\textwidth}{C{1.1cm} C{2.1cm} L{4.8cm} Y}
+    \toprule
+    \textbf{角色} & \textbf{成员姓名} & \textbf{核心职责} & \textbf{主要交付成果与论文章节} \\
+    \midrule
+    A & 印伟辰 & 集群环境维护、系统架构设计与代码质量保障 & 三节点预算校正与 \code{kind-cluster} skill、商城部署与控制权交接 CLI、\code{lib}/\code{deploy} 与平台集成测试（第 2、3 节） \\
+    \rowcolor{RowAlt}
+    B & 文启舟 & 模拟顾客购物负载、采集集群请求与资源指标 & \code{cli load}/\code{observe}/\code{query}/\code{events} 命令与服务、三类 JSONL 字段字典、\code{HIGHLOAD01} 高负载自检（第 4 节） \\
+    C & 邓昊夫 & 设计共享预算扩缩容规则、实现集群内容量控制器 & \code{autoscaler} 包（纯函数四步决策核心、水填分配、85 项离线测试）、S0 标定与离线回放方法（第 5、6 节） \\
+    \rowcolor{RowAlt}
+    D & 朱泽霖（组长） & 组织正式对照实验、分析缩容连续性并负责合稿与最终演示 & \code{experiments} 编排与分析框架、S0 实机探测、E01 正式数据采集与图表、T04 连续性修正与执行器闭环修复、答辩 PPT/录屏演示与论文合稿（第 6、7、8、9 节） \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ==============================================================================
+% 10. 结论
+% ==============================================================================
+\section{结论}
+
+围绕固定资源预算下零售商城微服务的弹性容量管理问题，本文从实验平台搭建、统一负载观测、共享预算控制器设计到 S0 标定、E01 正式对照及单服务连续性验证，完成了端到端的系统工程实践与实证评估，得到以下三条核心结论：
+\begin{enumerate}
+  \item \textbf{固定预算下的双服务共享协调有效且过程可解释}：自研共享预算控制器（B2）在 2\,496\,MiB 共享内存与最多 6 副本的硬性约束下，实现了 6\,rps 阶跃按需扩容、6$\rightarrow$16\,rps 渐增期向 4 / 2--3 副本动态调节，在预算触顶时避免了 Pod 卡死 \code{Pending}，显式暴露并归档了 11 个冲突周期的缺口与受限维度，并在流量回落后约 100\,s 内平稳恢复至 1+1。
+  \item \textbf{请求驱动型电商高峰必须引入 QPS 信号并按规划容量定参}：E01 对照表明，在 16\,rps 购物高峰下服务峰值 CPU 仅 32.1\,m / 57.2\,m，远低于原生 CPU HPA 60\% 阈值（154\,m），致使 B1 全程与静态 B0 等价；引入基于 S0 标定与离线回放确定的规划容量（\code{qpsPerPod} = 10 / 6）后，系统方能兼顾扩容响应与预算边界检验，同时真实集群运行揭示了节点内存装箱效应对理想配额份额（3+3 $\rightarrow$ 4+2）的深远影响。
+  \item \textbf{优雅退出与工具链缺陷闭环保障了连续性与实验可复现性}：为 \code{carts} 增设 \code{preStop sleep 10} 消除了独立缩容验证中的建连黑洞；补齐压测执行器建连总时限与过渡窗覆盖判定后，E01 三组全部达成 48/48 有效窗口与零配置漂移，B2 达成 99.93\% 总成功率（4\,017/4\,020），将仅有的 3 次瞬态失败精准定位至末段缩容瞬间，形成了经得起复查的完整工程证据链。
+\end{enumerate}
+
+% ==============================================================================
+% 参考文献（GB/T 7714 格式）
+% ==============================================================================
+\begin{thebibliography}{99}
+\footnotesize
+\setlength{\itemsep}{3pt}
+
+\bibitem{burns2016borg}
+BURNS B, GRANT B, OPPENHEIMER D, et al. Borg, Omega, and Kubernetes[J]. Communications of the ACM, 2016, 59(5): 50-57.
+
+\bibitem{gan2019deathstarbench}
+GAN Y, ZHANG Y, CHENG D, et al. An open-source benchmark suite for microservices and their hardware-software implications for cloud \& edge systems[C]//Proceedings of the Twenty-Fourth International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS '19). Providence: ACM, 2019: 3-18.
+
+\bibitem{verma2015borg}
+VERMA A, PEDROSA L, KORUPOLU M, et al. Large-scale cluster management at Google with Borg[C]//Proceedings of the Tenth European Conference on Computer Systems (EuroSys '15). Bordeaux: ACM, 2015: 1-17.
+
+\bibitem{rzadca2020autopilot}
+RZADCA K, FINDEISEN P, SWIDERSKI J, et al. Autopilot: workload autoscaling at Google[C]//Proceedings of the Fifteenth European Conference on Computer Systems (EuroSys '20). Heraklion: ACM, 2020: 1-16.
+
+\bibitem{qiu2020firm}
+QIU H, BANERJEE S S, JHA S, et al. FIRM: an intelligent fine-grained resource management framework for SLO-oriented microservices[C]//Proceedings of the 14th USENIX Symposium on Operating Systems Design and Implementation (OSDI '20). Banff: USENIX Association, 2020: 805-825.
+
+\bibitem{k8s_hpa}
+Kubernetes Authors. Horizontal Pod Autoscaling: Algorithm details and behavior policies[EB/OL]. (2026)[2026-12-20]. \url{https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/}.
+
+\bibitem{k8s_quota}
+Kubernetes Authors. Resource Quotas and Pod Lifecycle (Container Hooks)[EB/OL]. (2026)[2026-12-20]. \url{https://kubernetes.io/docs/concepts/policy/resource-quotas/}.
+
+\bibitem{kind_docs}
+Kubernetes SIGs. kind: Kubernetes IN Docker (v0.33.0)[EB/OL]. (2026)[2026-12-20]. \url{https://kind.sigs.k8s.io/}.
+
+\bibitem{aws_retail}
+AWS Containers. Retail Store Sample Application (v1.6.3)[EB/OL]. GitHub, (2026)[2026-12-20]. \url{https://github.com/aws-containers/retail-store-sample-app}.
+
+\bibitem{nguyen2020hpa}
+NGUYEN T T, YEOM Y J, KIM T, et al. Horizontal pod autoscaling in Kubernetes for elastic container orchestration[J]. Sensors, 2020, 20(16): 4621.
+
+\bibitem{toka2021ml}
+TOKA L, D{\'O}BRAI G, FODOR B, et al. Machine learning-based scaling management for Kubernetes edge clusters[J]. IEEE Transactions on Network and Service Management, 2021, 18(1): 958-972.
+
+\bibitem{rossi2019rl}
+ROSSI F, NARDELLI M, CARDELLINI V. Horizontal and vertical scaling of container-based applications using reinforcement learning[C]//Proceedings of the 2019 IEEE 12th International Conference on Cloud Computing (CLOUD). Milan: IEEE, 2019: 329-338.
+
+\end{thebibliography}
+
+% ==============================================================================
+% 附录 A：最终交付物与复现入口索引（对应 T06 最终交付索引要求）
+% ==============================================================================
+\vspace{1.2em}
+\appendix
+\section{最终成果交付与复现入口索引}
+
+为便于评阅者在不依赖口头说明的情况下直接核查源码、配置、实验数据与演示材料，表~\ref{tab:deliverables} 汇总了本项目全部核心交付物的仓库相对路径与标准运行入口（课程文档层级导航见 \pathcode{course/docs/index.md}，本表不重复）。
+
+\begin{table}[htbp]
+  \centering
+  \caption{第十组项目源码、配置、实验数据与演示资产交付索引（基线版本 \code{v1.6.3}）}
+  \label{tab:deliverables}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\textwidth}{L{2.2cm} L{5.5cm} Y}
+    \toprule
+    \textbf{成果类别} & \textbf{仓库路径} & \textbf{核心内容与说明} \\
+    \midrule
+    核心源码包 & \pathcode{course/src/{lib,cli,autoscaler,experiments}/} & 四个仅依赖 Python 标准库的业务包（总入口见 \pathcode{course/src/README.md}）；离线测试 485 项通过 \\
+    \rowcolor{RowAlt}
+    平台集成测试 & \pathcode{course/integration/} & T01 独立集成验收套件（含离线测试 71 项），覆盖模式切换、配额、控制权与 B2 场景 \\
+    部署与集群配置 & \pathcode{course/deploy/} 与 \pathcode{course/skills/kind-cluster/} & 商城 Kustomize 覆盖（含 \code{quota.yaml}、\code{lifecycle.yaml}）、冻结策略 \pathcode{control/autoscaler/params.json} 及 \code{cluster.json} \\
+    \rowcolor{RowAlt}
+    S0 容量标定 & \pathcode{course/docs/experiments/20261220-s0-capacity/} & S0 单副本实测数据、参数冻结依据（10/6）与离线回放说明（\code{meta.md}/\code{notes.md}/\code{result.json}） \\
+    T04 连续性记录 & \pathcode{course/docs/experiments/20261215-continuity-baseline/} & \code{carts} 无 \code{preStop} 基线与 \code{preStop sleep 10} 修正前后完整对照记录 \\
+    \rowcolor{RowAlt}
+    E01 正式对照 & \pathcode{course/docs/experiments/20261220-t05-formal/} & B0/B1/B2 正式实验元数据、\code{result.json}、\code{analysis/} 下的 CSV、汇总 JSON 与分析图 \\
+    答辩与演示资产 & \pathcode{course/docs/presentation/} & 答辩 PPT v4（\code{T06-presentation-v4.pptx/.pdf}，15 页）、\code{逐页讲稿.md}、\code{演示脚本.md}、实录视频 \pathcode{assets/demo/demo-recording.mp4} 与全部配图 \\
+    \rowcolor{RowAlt}
+    课程论文 & \pathcode{course/docs/paper/} & 论文 LaTeX 源码（\code{T06-paper.tex}）、排版成品（\code{T06-paper.pdf}）与交付说明（\code{README.md}） \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{核心复现命令（在仓库 \code{course/src/} 目录下使用 Python 3.12+ 执行）}
+\begin{lstlisting}[language=bash]
+# 1. 无需集群：运行全仓 485 项离线单元测试
+python -B -m unittest discover -s . -p "test_*.py" -v
+
+# 2. 集群环境就绪检查与状态查看（需先经 kind-cluster skill 建群并校正预算）
+python -B -m cli check
+python -B -m cli status
+
+# 3. 数据复位并切换至自研共享预算控制器（B2）
+python -B -m cli restore
+python -B -m cli deploy autoscaler
+
+# 4. 运行完整 E01 三组正式对照矩阵（B0 -> B1 -> B2，约 45-50 分钟）
+python -B -m experiments run --matrix experiments/plans/modes.json ^
+  --output-dir ..\.evidence\experiments\E01-replay --timeout 1800
+
+# 5. 对已采集记录执行统计绘图与单服务连续性归因分析
+python -B -m experiments analyze --records-dir <records_dir> --output-dir <out_dir>
+python -B -m experiments continuity-analyze --records-dir <records_dir> ^
+  --service carts --output-dir <out_dir>
+\end{lstlisting}
+
+\end{document}
